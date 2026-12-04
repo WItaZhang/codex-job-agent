@@ -32,6 +32,6 @@ AR样例：同workspace两独立Store，真实resume线程处理a、b排队；�
 
 ## 3. 支持范围与证据口径
 
-首要本机实测macOS arm64；Linux已有CI仅证明其所运行的合成/浏览器/包检查，不等于用户环境安装或Claude/Codex交互实证。Windows未验证，不宣称支持POSIX shell/flock/浏览器进程身份路径。最终README列实际版本和分层证据：配置解析、MCP协议、合成领域闭环、实际宿主交互、真实业务分别记录，缺哪层就写待验证。
+首要本机实测macOS arm64；Linux已有CI仅证明其所运行的合成/浏览器/包检查，不等于用户环境安装或Claude/Codex交互实证。Windows：找岗位记录运行时的进程身份改由系统接口读取（进程创建时间，写成与`ps -o lstart`相同的格式），有Windows专用测试（tests/test_windows_process_identity.py等），维护者未在Windows上运行，公开CI仍只跑Linux（issue #1）；宿主接入（POSIX `sh`启动、symlink）只有用户报告、维护者未实测；flock、浏览器进程身份、投递和填表仍不支持Windows。最终README列实际版本和分层证据：配置解析、MCP协议、合成领域闭环、实际宿主交互、真实业务分别记录，缺哪层就写待验证。
 
 不扩真实站点、账号、密钥、个人资料或投递授权；不为了完成合成闭环登录宿主账号。没有真实宿主交互证据不能仅凭list_tools声称全交互已验收。
