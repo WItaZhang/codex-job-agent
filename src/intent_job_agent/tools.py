@@ -596,7 +596,10 @@ class Toolbox:
                 run["error"] = f"{type(error).__name__}: {error}"
                 run["status"] = "failed"
 
-        work = batch_work(self.data_dir, "fetch" if "total" in run else "discovery", work, run=run)
+        try:
+            work = batch_work(self.data_dir, "fetch" if "total" in run else "discovery", work, run=run)
+        except Exception as error:
+            raise _not_started(run, "Board fetch", error) from error
         if wait:
             work()
             return self.boards_status()
@@ -706,7 +709,10 @@ class Toolbox:
                 run["error"] = f"{type(error).__name__}: {error}"
                 run["status"] = "failed"
 
-        work = batch_work(self.data_dir, "fetch" if "total" in run else "discovery", work, run=run)
+        try:
+            work = batch_work(self.data_dir, "fetch" if "total" in run else "discovery", work, run=run)
+        except Exception as error:
+            raise _not_started(run, "Discovery", error) from error
         if wait:
             work()
             return self.discovery_status()
@@ -4277,6 +4283,14 @@ class Toolbox:
 
 def _running(run: dict | None) -> bool:
     return run is not None and run["status"] == "running"
+
+
+def _not_started(run: dict, what: str, error: Exception) -> InvariantError:
+    """A background run whose start could not be recorded (on native Windows before issue #1, `ps` was missing): it
+    never started, so it has failed, says why, and the next call may start again."""
+    run["error"] = f"{what} did not start: could not record this run ({type(error).__name__}: {error})"
+    run["status"] = "failed"
+    return InvariantError(run["error"])
 
 
 def _is_watch(run_id: str | None) -> bool:

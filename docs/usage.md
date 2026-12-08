@@ -104,6 +104,7 @@ Codex 与 Claude Code 的项目配置仅放行指定的提交级工具，不扩�
 岗位发现复刻自 [ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot)：用 JobSpy 按关键词和地点搜索 Indeed、LinkedIn、
 Glassdoor、ZipRecruiter、Google Jobs，另有 Workday 雇主搜索和 smartextract（解析招聘页面），最后打开岗位页面补全原文。
 这些都在后台进行，不开浏览器窗口：smartextract 读到内容太少的页面，会用不开窗口的 Chromium 再读一遍。想照 ApplyPilot 原样开窗口重读，在 `configs/default.yaml` 写 `discovery.show_browser_window: true`（窗口会跳到最前面）。
+JobSpy 遇到限流（如 LinkedIn 返回 429）或拿到一页没有岗位的页面时只记日志、不报错；`discovery_status()` 把这类错误按搜索列在 `sources.jobspy.query_errors`（站点、状态码、是否被限流），这些搜索的结果不完整，不等于没有匹配的岗位。JobSpy 自己发出的请求不进联网追踪，这里只报告它记下的错误。
 
 另有可选的公司招聘板，写在 `boards.yaml` 里：Greenhouse、Lever、Ashby，以及用 Avature 搭建招聘站点的公司（如联想）。
 Avature 没有跨公司的搜索入口，可以对 agent 说"帮我找用 Avature 的公司"：它按你的意图搜索候选站点，逐个试读第一页，
@@ -235,7 +236,7 @@ Chrome 不允许自动化工具接入默认数据目录里的日常 Chrome，所
 
 ## 支持与验证范围
 
-当前本机开发与合成验证为 macOS arm64（Python 3.13.16、Claude Code 2.1.309、Codex CLI 0.163.0-alpha.10.2）；受控CLI读工具和合成7+3已测，Claude原生Skill/两个命名角色及Codex角色回退实际派生已有证据；Codex日志中的加密任务正文未独立作明文逐字比对。原生配置发现和MCP连接另有无模型证据。一次合成/apply两轮已验证：含糊调用不启动提交，明确同清单授权后普通岗位使用假提交、保护公司停在提交前；这不是实际网站效果，详见交付证据。Linux CI 覆盖合成测试、浏览器及包检查，不等于已验证所有 Linux 桌面宿主/投递安装。Windows 未验证，当前启动脚本和进程管理依赖 POSIX，暂不承诺可用。真实招聘网站、邮件、验证码和账户权限随用户环境而异。
+当前本机开发与合成验证为 macOS arm64（Python 3.13.16、Claude Code 2.1.309、Codex CLI 0.163.0-alpha.10.2）；受控CLI读工具和合成7+3已测，Claude原生Skill/两个命名角色及Codex角色回退实际派生已有证据；Codex日志中的加密任务正文未独立作明文逐字比对。原生配置发现和MCP连接另有无模型证据。一次合成/apply两轮已验证：含糊调用不启动提交，明确同清单授权后普通岗位使用假提交、保护公司停在提交前；这不是实际网站效果，详见交付证据。Linux CI 覆盖合成测试、浏览器及包检查，不等于已验证所有 Linux 桌面宿主/投递安装。Windows：找岗位记录运行时的进程身份检查改用系统接口。这部分有 Windows 专用测试（在 Windows 上运行 `uv run python -m pytest tests/test_discovery_start_failure.py tests/test_windows_process_identity.py`），维护者还没有在 Windows 上运行过，公开 CI 只跑 Linux；投递和填表不支持 Windows（进程树、信号和进程组依赖 POSIX）。宿主接入的前提来自用户报告，维护者没有实测：MCP 配置用 `sh -c` 启动，`sh` 要在 PATH 上（如 Git for Windows 的 `bin` 目录），或者把命令改成 uv 的绝对路径加 `--directory <仓库目录>`；`AGENTS.md`、`.agents/skills`、`.codex/agents/*.md` 是 symlink，clone 之前要开启 Windows 开发者模式并设置 `git config --global core.symlinks true`，否则这些文件会变成只写着路径的普通文件，skill 找不到。真实招聘网站、邮件、验证码和账户权限随用户环境而异。
 
 本片的固定版本、命令、通过项与尚未验证项记录在[交付证据](../specs/github-host-release.review.md)。协议握手、合成流程与已登录宿主交互是不同层级，不把测试通过称为真实投递效果达标。
 

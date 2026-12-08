@@ -9,6 +9,7 @@ job content.
 
 import hashlib
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -201,11 +202,14 @@ def run_sources(data_dir: Path, settings: Settings, sources: list[str], enrich: 
         report = {"error": None, "skipped": None, "stats": None, "prior_experience": prior}
         if source == "smartextract":
             report["failed_sites"] = []
+        if source == "jobspy":
+            report["query_errors"] = []
         try:
             if source == "jobspy":
                 from .vendor.applypilot.discovery import jobspy
 
-                report["stats"] = jobspy.run_discovery({**cfg, "proxy": proxy} if proxy else cfg)
+                with jobspy_query_errors(jobspy) as report["query_errors"]:
+                    report["stats"] = jobspy.run_discovery({**cfg, "proxy": proxy} if proxy else cfg)
             elif source == "workday":
                 from .vendor.applypilot.discovery import workday
 
@@ -275,6 +279,68 @@ def isolated_sites(smartextract):
         yield failed
     finally:
         smartextract._run_one_site = original
+
+
+_HTTP_STATUS = re.compile(r"status code (\d{3})|\b(\d{3}) Response\b")
+# JobSpy's loggers are named after its scrapers ("JobSpy:ZipRecruiter"); report its own site names ("zip_recruiter"),
+# the ones searches.yaml and stored jobs use.
+_JOBSPY_SITES = {"ziprecruiter": "zip_recruiter"}
+
+
+class _JobSpyErrors(logging.Handler):
+    """The ERROR records JobSpy logs while one query runs, as (site, HTTP status or None): its loggers do not
+    propagate, and with several sites it logs from its own worker threads."""
+
+    def __init__(self):
+        super().__init__(logging.ERROR)
+        self.seen: list[tuple[str, int | None]] = []
+
+    def emit(self, record):
+        found = _HTTP_STATUS.search(record.getMessage())
+        status = int(found.group(1) or found.group(2)) if found else None
+        site = record.name.split(":", 1)[1].lower()
+        self.seen.append((_JOBSPY_SITES.get(site, site), status))
+
+
+def _query_label(search: dict) -> str:
+    """ApplyPilot's own label for one search, as its log lines name it, with the spacing evened out."""
+    label = f'"{search["query"]}" in {search["location"]} {"(remote)" if search.get("remote") else ""}'
+    if "tier" in search:
+        label += f" [tier {search['tier']}]"
+    return " ".join(label.split())
+
+
+@contextmanager
+def jobspy_query_errors(jobspy):
+    """While open, what JobSpy only logs as an error (a LinkedIn 429, a page with no jobs) is noted for the query it
+    happened in: ApplyPilot reads such a query as one that found nothing. Yields one entry per query, site and HTTP
+    status (query, site, http_status, rate_limited), never the log text. The original search function, and JobSpy's
+    loggers as they were, are back when this closes (spec 2c item 19, issue #1)."""
+    original = jobspy._run_one_search
+    errors: list[dict] = []
+
+    def run_one_search(search: dict, *args, **kwargs) -> dict:
+        handler = _JobSpyErrors()
+        loggers = [
+            logging.getLogger(name) for name in list(logging.Logger.manager.loggerDict) if name.startswith("JobSpy:")
+        ]
+        for logger in loggers:
+            logger.addHandler(handler)
+        try:
+            return original(search, *args, **kwargs)
+        finally:
+            for logger in loggers:
+                logger.removeHandler(handler)
+            for site, status in dict.fromkeys(handler.seen):
+                errors.append(
+                    {"query": _query_label(search), "site": site, "http_status": status, "rate_limited": status == 429}
+                )
+
+    jobspy._run_one_search = run_one_search
+    try:
+        yield errors
+    finally:
+        jobspy._run_one_search = original
 
 
 @contextmanager
