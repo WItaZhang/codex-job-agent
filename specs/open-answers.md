@@ -1,6 +1,6 @@
 # 开放题答案库（open-answers）规格
 
-状态：正文写的是整个功能，决定和原因见 `open-answers.decisions.md`，采纳和冻结的关系见总规格决定 35。切片表见第 7 节：切片 1（答案库和注入）和切片 3（草稿/定稿对）已实现，切片 2、4、5 没有开始。样例见 `open-answers.samples.md`，切片计划见 `open-answers.plan.md`（切片 1）和 `open-answers.slice3.plan.md`（切片 3）。
+状态：正文写的是整个功能，决定和原因见 `open-answers.decisions.md`，采纳见总规格决定 35。切片表见第 7 节：切片 1（答案库和注入）和切片 3（草稿/定稿对）已实现，切片 2、4、5 没有开始。样例见 `open-answers.samples.md`，切片计划见 `open-answers.plan.md`（切片 1）和 `open-answers.slice3.plan.md`（切片 3）。
 
 ## 1. 目标
 

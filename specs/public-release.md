@@ -1,10 +1,10 @@
-# 原公众交付路线：当前已暂停
+# 原公众交付路线：状态说明
 
 ## 1. 当前交付目标
 
-[总决定32](../spec.decisions.md)将本轮目标改为[GitHub源码双宿主可用](github-host-release.md)。用户clone后按README配置，在Codex或Claude Code运行共用skills/MCP。独立桌面、自带runtime、安装器、公网SaaS、非开发者UI与上市验收不再是本轮门槛。不继续公众F01/完整UI旅程，不整体合入S2。
+[总决定32](../spec.decisions.md)将本轮目标改为[GitHub源码双宿主可用](github-host-release.md)。用户clone后按README配置，在Codex或Claude Code运行共用skills/MCP。独立桌面、自带runtime、安装器、公网SaaS、非开发者UI与上市验收不再是本轮门槛。
 
-这不是宣布原公众矩阵通过，也不是删除已有工作。R2冻结分支、S2的8e5c06d及全部提交/stash保留，S1已合main3fe87bc；旧规格内容可在git历史3fe87bc的本文件及同名decisions/review查询。原估时和R2→R2b→R3等排期不再生效，重新启用需另行明确决策。
+这不是宣布原公众矩阵通过，也不是删除已有工作。R2分支、S2的8e5c06d及全部提交/stash保留，S1已合main3fe87bc；旧规格内容可在git历史3fe87bc的本文件及同名decisions/review查询。原估时和R2→R2b→R3等排期不再生效；要继续其中哪一部分由用户提出，按需求另写切片计划（总决定48）。
 
 ## 2. 继续有效的边界
 
@@ -20,11 +20,11 @@
 
 ## 4. 当前排期
 
-仅执行[GitHub交付最小计划](github-host-release.plan.md)。不新增发布框架、provider、UI或SaaS；AR-1/排队窗口先在main旧host真实合成生命周期复现，必要才最小修。已合R1/R1b/S1继续保留，未合分支不在本片整合。下列R1既有契约继续有效，但不是重启整个公众路线的授权。
+原公众路线没有排期（总决定48）。已合R1/R1b/S1继续保留，未合分支留在各自分支。下列R1既有契约继续有效。
 
 ### 4.1 R2b状态
 
-[原R2b规格](public-r2b.md)与计划为暂停路线记录；S1核心/fake已合main3fe87bc，S2停在独立分支8e5c06d，完整R2b未验收。既有代码不删除、不作为当前host使用的前置；不继续其实现或20+公众旅程。
+[原R2b规格](public-r2b.md)与计划为原路线记录；S1核心/fake已合main3fe87bc，S2停在独立分支8e5c06d，完整R2b未验收。既有代码不删除、不作为当前host使用的前置。
 
 ## 5. 已交付 R1：持续验收契约、样例及文件责任
 

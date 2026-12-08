@@ -4,7 +4,7 @@
 
 ## 1. 目标与边界
 
-用户clone仓库，按README准备uv/Python及宿主、配置自己的数据，在Codex或Claude Code使用共用skills与同一个stdio MCP。不是独立桌面应用、自带模型运行时、安装器、SaaS或上市验收。保留已有代码/历史和冻结R2/S2分支，不合入整个S2，不新增宿主或发布框架。§9业务指标仍独立判断，不用合成测试冒充真实投递达标。
+用户clone仓库，按README准备uv/Python及宿主、配置自己的数据，在Codex或Claude Code使用共用skills与同一个stdio MCP。不是独立桌面应用、自带模型运行时、安装器、SaaS或上市验收。保留已有代码/历史和R2/S2分支；本片不合入整个S2，不新增宿主或发布框架。§9业务指标仍独立判断，不用合成测试冒充真实投递达标。
 
 基础发现推荐依赖uv锁定Python环境、用户自己的Codex或Claude Code访问权限；浏览器增强还需匹配Playwright的Chromium。可选抓取模型key由用户本机配置，缺失行为据代码说明。投递额外依赖Claude Code CLI、Google Chrome、Node/npx及用户核对的申请资料，即使主宿主是Codex也是如此。邮箱依赖可选且按实际配置说明，不承诺免配置联网投递。
 
