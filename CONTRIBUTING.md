@@ -12,7 +12,6 @@
 
 - 新功能，或改变打分、推荐、投递行为的改动
 - 新增依赖
-- [CLAUDE.md「冻结」](CLAUDE.md#冻结)一节列出的方向
 
 报 bug 时写上：你用的 commit、操作系统、宿主（Codex 或 Claude Code）及版本、复现步骤、期望结果和实际结果。贴日志前先删掉个人信息。[#1](https://github.com/WItaZhang/codex-job-agent/issues/1) 是一个写得很清楚的例子。
 
@@ -108,7 +107,7 @@ uv run playwright install chromium
 
 ## Summary in English
 
-- Small fixes (typos, docs, a bug you can reproduce with a test) can go straight to a PR. Open an issue first for new features, behavior changes, new dependencies, or anything in the frozen areas listed in CLAUDE.md.
+- Small fixes (typos, docs, a bug you can reproduce with a test) can go straight to a PR. Open an issue first for new features, behavior changes, or new dependencies.
 - Setup: fork, clone, `uv sync --locked`, `uv run playwright install chromium`. Tests use synthetic data and never touch real sites or accounts.
 - Before opening a PR, run the four checks above (or `bash .claude/verify.sh`) and paste the commands and their output into the PR description. Say what you could not verify.
 - A behavior change updates the matching spec (`spec.md` or `specs/*.md`) and appends a decision to the same-name `.decisions.md`. If you are unsure how, describe the change and the reason in the PR and the maintainer will add them.
