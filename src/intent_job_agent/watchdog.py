@@ -7,13 +7,14 @@
 - `follow`: feed an agent its instructions and read its output line by line until it ends, with a limit on every wait.
 - `own_driver`, `kill_drivers`: the Playwright driver a read started, ended when the read runs out of time.
 - `me`, `alive`, `kill_orphans`: which tool server runs a step, whether it still does, and the agents one that
-  stopped left behind.
+  stopped left behind. On Windows `me` and `alive` ask the system instead of `ps` (issue #1); the rest is POSIX only.
 - `ChromeWatch`: the applying Chrome's tabs while an agent works (CDP Target.getTargets, which knows which tab opened
   which), and what changed that the agent did not do: someone may be using that Chrome (spec section 10 item 114).
 
 Nothing here clicks, types or navigates: the Chrome is only listed.
 """
 
+import functools
 import os
 import re
 import select
@@ -27,6 +28,8 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import urlsplit
+
+WINDOWS = sys.platform == "win32"
 
 
 @dataclass(frozen=True)
@@ -90,15 +93,26 @@ def _kill(pid: int) -> bool:
 
 def me() -> tuple[int, str]:
     """This process: its pid and start time (a tool server, as the apply_running table names it). Raises
-    SubprocessError when ps cannot tell."""
+    SubprocessError when ps cannot tell, OSError when Windows cannot."""
     pid = os.getpid()
+    if WINDOWS:
+        started = _windows_started(pid)
+        if started is None:
+            raise OSError(f"Windows does not list this process ({pid})")
+        return pid, started
     return pid, processes()[pid].started
 
 
 def alive(pid: int, started: str) -> bool:
     """Whether the process with this pid and start time still runs. Only a process list that could be read, or then
     the system itself, can say it is gone; when ps fails, or the list leaves the pid out while the system still has
-    it, the process counts as alive (review #1)."""
+    it, the process counts as alive (review #1). On Windows the system answers directly, and a process it will not
+    or cannot describe counts as alive too."""
+    if WINDOWS:
+        try:
+            return _windows_started(int(pid)) == started
+        except OSError:  # PermissionError: it runs under another user; anything else: cannot tell
+            return True
     try:
         proc = processes().get(int(pid))
     except (OSError, subprocess.SubprocessError):
@@ -112,6 +126,60 @@ def alive(pid: int, started: str) -> bool:
     except OSError:  # PermissionError: it exists, under another user
         return True
     return True
+
+
+_ERROR_ACCESS_DENIED, _ERROR_INVALID_PARAMETER = 5, 87
+_PROCESS_QUERY_LIMITED_INFORMATION, _STILL_ACTIVE = 0x1000, 259
+_FILETIME_UNIX_EPOCH = 11_644_473_600  # seconds from 1601-01-01 (FILETIME's start) to 1970-01-01, both UTC
+
+
+@functools.cache
+def _kernel32():
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel32.GetProcessTimes.argtypes = (wintypes.HANDLE, *[ctypes.POINTER(wintypes.FILETIME)] * 4)
+    kernel32.GetProcessTimes.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    return kernel32
+
+
+def _windows_started(pid: int) -> str | None:
+    """When the Windows process `pid` started, in UTC to the second and written as `ps -o lstart` writes it (so never
+    a bare number: executions.birth is a REAL column, and SQLite would turn a number into a float). None when no such
+    process runs: an exited process stays listed while someone holds a handle to it. Raises PermissionError when the
+    system will not describe it (another user's process), OSError when it cannot."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = _kernel32()
+    handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        error = ctypes.get_last_error()
+        if error == _ERROR_INVALID_PARAMETER:  # no process has this pid
+            return None
+        if error == _ERROR_ACCESS_DENIED:
+            raise PermissionError(error, ctypes.FormatError(error))
+        raise ctypes.WinError(error)
+    try:
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if code.value != _STILL_ACTIVE:
+            return None
+        creation, ended, kernel, user = (wintypes.FILETIME() for _ in range(4))
+        if not kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in (creation, ended, kernel, user))):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel32.CloseHandle(handle)
+    ticks = creation.dwHighDateTime << 32 | creation.dwLowDateTime  # 100 ns intervals since 1601-01-01 UTC
+    return time.asctime(time.gmtime(ticks // 10_000_000 - _FILETIME_UNIX_EPOCH))
 
 
 def kill_agent(pid: int | None, started: str | None) -> list[int]:

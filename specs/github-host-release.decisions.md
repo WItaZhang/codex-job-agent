@@ -37,3 +37,7 @@ Claude 原启动配置未使用 --locked，且从子目录执行时默认配置�
 ## 8. Codex持久角色证据与本次合成线程读取
 
 独立审查不接受002的空wait事件及父自述补足G03。协调者批准G10之后仅一次003：现有登录、--ignore-user-config、不使用--ephemeral；两角色各一次fork_turns=none，完整定义回退，无岗位/业务。先无模型确认确切thread/read及skills/list接口；仅从本次父线程返回的child ID读取对应记录，不扫描私人历史、不复制凭据或改全局配置。完整定义读取、spawn参数、child收到的任务与实际返回分别核验；若宿主将message保存为encrypted_content，不读取密钥/尝试破解，报告无法明文逐字比较，不以父自述代替。G02分层证据已获签收，app-server曾401预连接的事实保留，不宣称全进程无网络。
+
+## 9. Windows上找岗位的进程身份（issue #1）
+
+外部用户在原生Windows上复现：`discover_jobs` 第一次调用在记录运行时找不到 `ps`，抛错发生在启动线程之前，内存状态停在running，同一MCP进程再也开不了新的一次。卡住在各平台都可能发生（任何记录失败都会），改为记录失败时这次不开始、状态记成failed、用 `InvariantError` 说明原因，下次可以重新开始；`fetch_boards` 同样处理。进程身份只给 `me`、`alive` 加Windows分支：标准库ctypes调kernel32（OpenProcess、GetExitCodeProcess、GetProcessTimes），不加依赖；启动时间写成与 `ps -o lstart` 相同的UTC到秒格式，不能是纯数字，因为 executions.birth 是REAL列，SQLite会把数字转成浮点。查询被拒或说不清时仍算活着，与 `ps` 失败时一致。投递和填表依赖的进程树、信号和进程组不移植，文档写明Windows不支持；宿主接入的symlink和sh前提只来自报告人的经验，维护者未实测。没有加Windows CI job：公开仓库的发布防护测试（tests/test_release_workflow.py）只许一个固定步骤的Linux job，为一次Windows结果去改防护策略不值得；Windows专用测试留给有Windows的人运行，issue里请报告人确认。作者委托协调者决定（2026-12-02）。
