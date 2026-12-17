@@ -233,3 +233,18 @@ def test_the_daily_fetch_reads_smartrecruiters_text_only_for_new_kept_jobs(box):
     fake.requests.clear()
     assert box.fetch_boards(wait=True)["boards"][0]["new"] == 1
     assert [url.rsplit("/", 1)[-1] for url in fake.requests if "/postings/" in url] == ["7000000000000003"]
+
+
+def test_a_board_token_may_hold_a_dot_like_a_domain_name():
+    requests = []
+
+    def handler(request):
+        requests.append(request.url.path)
+        return httpx.Response(200, json={"jobs": []})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert fetch_board("ashby", "affinity.co", company="", timeout_seconds=5, client=client) == []
+    assert requests == ["/posting-api/job-board/affinity.co"]
+    for board in ("..", ".hidden", "a/b", "a\\b"):
+        with pytest.raises(DiscoveryError):
+            fetch_board("ashby", board, company="", timeout_seconds=5, client=client)

@@ -6,7 +6,7 @@
 
 ## 1. 新增的两个看板类型
 
-`boards.yaml` 的 `provider` 多了 `smartrecruiters`、`workable`，`board` 是看板标识（登记表里的 `board` 字段，也是招聘页网址里公司那一段），用法和 greenhouse / lever / ashby 相同，`title_include` 同样适用。规则沿用已有三种：只请求固定的 HTTPS 接口地址；看板标识只能是字母、数字、下划线、连字符；一个看板任何一次请求失败或返回的结构不对，整个看板算失败，不当成空板；岗位内容是不可信输入。
+`boards.yaml` 的 `provider` 多了 `smartrecruiters`、`workable`，`board` 是看板标识（登记表里的 `board` 字段，也是招聘页网址里公司那一段），用法和 greenhouse / lever / ashby 相同，`title_include` 同样适用。规则沿用已有三种：只请求固定的 HTTPS 接口地址；看板标识由字母、数字、下划线、连字符和点组成，第一个字符是字母或数字（Ashby、Lever 有 `affinity.co` 这样带点的看板；这条对已有三种同样适用）；一个看板任何一次请求失败或返回的结构不对，整个看板算失败，不当成空板；岗位内容是不可信输入。
 
 | 类型 | 列表接口 | 原文 |
 |---|---|---|

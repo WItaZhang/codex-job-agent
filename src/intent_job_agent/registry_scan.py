@@ -21,7 +21,7 @@ import yaml
 
 from .boards import BoardSpec
 from .config import Settings
-from .discovery import _BOARD_TOKEN, PROVIDERS, DiscoveryError, fetch_board
+from .discovery import BOARD, PROVIDERS, DiscoveryError, fetch_board
 from .domain import InvariantError, Job
 from .network_experience import ACTIVE, PENDING, Guard, Paused
 from .pretag import _locations
@@ -89,7 +89,7 @@ def read_registry(root: Path, providers: tuple[str, ...]) -> tuple[list[Registry
                 except (ValueError, TypeError, KeyError):
                     skipped["invalid"] += 1
                     continue
-                if not isinstance(board, str) or not _BOARD_TOKEN.fullmatch(board) or not isinstance(name, str):
+                if not isinstance(board, str) or not BOARD.fullmatch(board) or not isinstance(name, str):
                     skipped["invalid"] += 1
                 elif provider in _REGIONS and region not in _REGIONS[provider]:
                     skipped["unsupported_region"] += 1

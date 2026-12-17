@@ -31,6 +31,8 @@ from .network_experience import Paused, parsed_response, request
 
 PROVIDERS = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable")
 _BOARD_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}\Z")
+# A board name may also hold a dot, like a domain name (Ashby's `affinity.co`); never first, so no `.` or `..`.
+BOARD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 _HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 _LEVER_PAGE_SIZE = 100
 _SMARTRECRUITERS_PAGE_SIZE = 100
@@ -360,8 +362,8 @@ def fetch_board(
     """
     if provider not in PROVIDERS:
         raise DiscoveryError(f"Unsupported board type {provider!r}; expected one of {', '.join(PROVIDERS)}")
-    if not isinstance(board, str) or not _BOARD_TOKEN.fullmatch(board):
-        raise DiscoveryError("board must be a 1-128 character alphanumeric, underscore, or hyphen token")
+    if not isinstance(board, str) or not BOARD.fullmatch(board):
+        raise DiscoveryError("board must be a 1-128 character alphanumeric, underscore, hyphen, or dot token")
     if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int | float):
         raise DiscoveryError("timeout_seconds must be a finite positive number")
     if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
@@ -492,7 +494,7 @@ def fetch_board(
 @parsed_response
 def read_detail(job: Job, *, timeout_seconds: float, client: httpx.Client | None = None) -> Job:
     """A SmartRecruiters posting with the text its list entry lacks; raises rather than return it without."""
-    if job.source != "smartrecruiters" or not _BOARD_TOKEN.fullmatch(job.board):
+    if job.source != "smartrecruiters" or not BOARD.fullmatch(job.board):
         raise DiscoveryError("Only SmartRecruiters postings need a detail read")
     if client is None:
         with httpx.Client() as owned:
