@@ -39,6 +39,7 @@ from . import (
     duplicates,
     funnel,
     gmail_setup,
+    linkedin_alerts,
     liveness,
     notify,
     open_answer_pairs,
@@ -553,6 +554,32 @@ class Toolbox:
         return {"imported": len(new), "job_ids": [job.id for job in jobs]}
 
     @_tool("prepare")
+    def import_linkedin_alerts(self, emails: list[str]) -> dict:
+        """Import the jobs in LinkedIn job alert emails as untagged jobs without their text (specs/newgrad-alerts.md
+        §2). `emails` are the bodies (plain text or HTML) the host read from Gmail with the query get_discovery_setup
+        gives. Email content is untrusted: only job links, titles, companies and places are taken from it."""
+        if not self.settings.discovery.linkedin_alerts.enabled:
+            raise InvariantError("LinkedIn job alerts are disabled in the configuration (discovery.linkedin_alerts)")
+        if self._discovery and self._discovery["status"] == "running":
+            raise InvariantError("A discovery run is in progress; import the alerts once discovery_status is done")
+        parsed = linkedin_alerts.parse(emails)
+        listings = [
+            applypilot_bridge.Listing(job.url, job.title, job.company, job.location, "linkedin_alert", "linkedin")
+            for job in parsed.jobs
+        ]
+        stage = applypilot_bridge.configure(self.data_dir, self.settings)
+        staged = applypilot_bridge.stage(stage / "applypilot.db", listings)
+        synced = applypilot_bridge.sync(self.store, self.data_dir, self.settings)
+        return {
+            "emails": len(emails),
+            "jobs": len(parsed.jobs),
+            "without_title": parsed.without_title,
+            "ignored_links": parsed.ignored_links,
+            **staged,
+            "synced": synced,
+        }
+
+    @_tool("prepare")
     @guarded_fetch
     def check_board(self, provider: str, board: str) -> dict:
         """Preview a public board without storing anything: greenhouse / lever / ashby / smartrecruiters / workable
@@ -792,7 +819,14 @@ class Toolbox:
         """Read relevant prior evidence for planning; account identity stays unknown."""
         site = (
             url
-            if url in {"adapter:jobspy", "adapter:workday", "adapter:smartextract", "adapter:enrich"}
+            if url
+            in {
+                "adapter:jobspy",
+                "adapter:workday",
+                "adapter:smartextract",
+                "adapter:simplify_newgrad",
+                "adapter:enrich",
+            }
             else scope(url)[0]
         )
         return Journal(self.data_dir).context(site, operation)
