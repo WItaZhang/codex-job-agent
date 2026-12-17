@@ -25,6 +25,15 @@ discovery:
     max_pages: 300                # 每个站点最多读多少页列表，超过就算抓取失败
   smartrecruiters:                # SmartRecruiters 看板（specs/ats-registry.md §1）
     request_delay_seconds: 0.5    # 列表不带原文，逐条读详情时两次请求之间的间隔
+  registry_scan:                  # 扫社区看板登记表、排出候选看板（specs/ats-registry.md §2）
+    state_file: registry_scan.sqlite                 # 进度，位于 storage.data_dir 下
+    output_file: boards.candidates.registry.yaml     # 候选看板，位于 storage.data_dir 下
+    skip_files: []                                   # 除 boards_file 外，这些文件里的看板也不扫（不存在就忽略）
+    request_delay_seconds: 1      # 两次请求之间至少等几秒
+    max_requests: 300             # 一次运行最多发几个请求，剩下的留到下次
+    rescan_days: 30               # 扫成功的看板几天内不重扫
+    error_retry_days: 7           # 扫失败的看板几天后重试
+    samples: 3                    # 候选文件里每个看板列几条命中岗位的标题
 tagging:
   daily_budget: 2000              # 每天最多给多少个岗位打完整标签（漏斗第 5 层）
   backfill_dimensions: [degree_requirement]   # 新增维度后，已打标签岗位要回填的维度（spec §10 第 28 条）

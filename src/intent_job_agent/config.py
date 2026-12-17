@@ -40,6 +40,19 @@ class SmartRecruitersDiscovery(_Section):
     request_delay_seconds: float = Field(default=0.5, ge=0)
 
 
+class RegistryScan(_Section):
+    """Ranking a community board registry by matching postings, to pick boards from (specs/ats-registry.md §2)."""
+
+    state_file: str = "registry_scan.sqlite"  # under storage.data_dir
+    output_file: str = "boards.candidates.registry.yaml"  # under storage.data_dir
+    skip_files: tuple[str, ...] = ()  # boards files to skip besides discovery.boards_file, under storage.data_dir
+    request_delay_seconds: float = Field(default=1, ge=0)
+    max_requests: int = Field(default=300, gt=0)
+    rescan_days: int = Field(default=30, gt=0)
+    error_retry_days: int = Field(default=7, gt=0)
+    samples: int = Field(default=3, ge=0)
+
+
 class Discovery(_Section):
     timeout_seconds: float
     boards_file: str
@@ -51,6 +64,7 @@ class Discovery(_Section):
     show_browser_window: bool = False  # smartextract's second read of a thin page; True: a visible window
     avature: AvatureDiscovery
     smartrecruiters: SmartRecruitersDiscovery = SmartRecruitersDiscovery()
+    registry_scan: RegistryScan = RegistryScan()
 
 
 class Tagging(_Section):

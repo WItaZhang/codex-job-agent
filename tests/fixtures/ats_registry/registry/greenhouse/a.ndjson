@@ -1,0 +1,5 @@
+{"ats":"greenhouse","region":"us","board":"alpha","careers_url":"https://job-boards.greenhouse.io/alpha","name":"Alpha Synthetic"}
+{"ats":"greenhouse","region":"eu","board":"euonly","careers_url":"https://job-boards.eu.greenhouse.io/euonly","name":"EU Synthetic"}
+{"ats":"greenhouse","region":"us","board":"configured","careers_url":"https://job-boards.greenhouse.io/configured","name":"Configured Synthetic"}
+not json at all
+{"ats":"greenhouse","region":"us","board":"../escape","name":"Bad Token Synthetic"}
