@@ -16,7 +16,7 @@ from .domain import InvariantError, Job
 
 class BoardSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    provider: Literal["greenhouse", "lever", "ashby", "avature"]
+    provider: Literal["greenhouse", "lever", "ashby", "smartrecruiters", "workable", "avature"]
     board: str  # a board token; for avature, the site's HTTPS address
     company: str = ""
     title_include: tuple[str, ...] = ()

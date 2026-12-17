@@ -34,6 +34,12 @@ class AvatureDiscovery(_Section):
     max_pages: int
 
 
+class SmartRecruitersDiscovery(_Section):
+    """Detail reads of SmartRecruiters postings, whose list carries no text (specs/ats-registry.md §1)."""
+
+    request_delay_seconds: float = Field(default=0.5, ge=0)
+
+
 class Discovery(_Section):
     timeout_seconds: float
     boards_file: str
@@ -44,6 +50,7 @@ class Discovery(_Section):
     proxy_env: str
     show_browser_window: bool = False  # smartextract's second read of a thin page; True: a visible window
     avature: AvatureDiscovery
+    smartrecruiters: SmartRecruitersDiscovery = SmartRecruitersDiscovery()
 
 
 class Tagging(_Section):

@@ -58,6 +58,7 @@ from .changes import (
 from .config import Settings
 from .cover_letter_check import BANNED_WORDS, check_letter
 from .discovery import DiscoveryError, fetch_board
+from .discovery import read_detail as read_ats_detail
 from .domain import DIMENSIONS, Compensation, IntentModel, InvariantError, Job, Level, Vocabulary
 from .engine import Engine
 from .form_fill import cli as form_fill_report
@@ -552,7 +553,8 @@ class Toolbox:
     @_tool("prepare")
     @guarded_fetch
     def check_board(self, provider: str, board: str) -> dict:
-        """Preview a public board without storing anything: greenhouse / lever / ashby with a board token, or
+        """Preview a public board without storing anything: greenhouse / lever / ashby / smartrecruiters / workable
+        with a board token, or
         avature with the site's address (only its first listing page: count text, sample titles and locations)."""
         if provider == "avature":
             try:
@@ -626,7 +628,8 @@ class Toolbox:
 
     @guarded_fetch
     def _read_board(self, spec: BoardSpec, known_ids: set[str], known_urls: dict[str, str]) -> dict:
-        """Network only: list the board, filter, and (avature) read details of postings not stored yet."""
+        """Network only: list the board, filter, and (avature, smartrecruiters) read details of postings not stored
+        yet."""
         report = {"provider": spec.provider, "board": spec.board, "company": spec.company, "error": None}
         try:
             jobs = self._fetch(spec.provider, spec.board, spec.company)
@@ -638,14 +641,17 @@ class Toolbox:
         unseen = [job for job in fresh if known_urls.get(job.url, job.id) == job.id]
         already_known = len(fresh) - len(unseen)  # same URL as another stored job (e.g. a manual import)
         detail_errors = 0
-        if spec.provider == "avature":
-            site = self.settings.discovery.avature
+        if spec.provider in ("avature", "smartrecruiters"):
+            if spec.provider == "avature":
+                delay, read_detail = self.settings.discovery.avature.request_delay_seconds, avature.read_detail
+            else:
+                delay, read_detail = self.settings.discovery.smartrecruiters.request_delay_seconds, read_ats_detail
             read = []
             for job in unseen:
-                time.sleep(site.request_delay_seconds)
+                time.sleep(delay)
                 try:
                     read.append(
-                        avature.read_detail(
+                        read_detail(
                             job, timeout_seconds=self.settings.discovery.timeout_seconds, client=self.http_client
                         )
                     )

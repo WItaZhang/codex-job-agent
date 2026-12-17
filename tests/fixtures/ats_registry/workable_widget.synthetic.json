@@ -1,0 +1,46 @@
+{
+  "_comment": "SYNTHETIC Workable widget/accounts/<board>?details=true payload; a multi-location posting arrives fanned out with one shortcode.",
+  "name": "SynthWork",
+  "description": "SYNTHETIC account description",
+  "jobs": [
+    {
+      "title": "Data Scientist",
+      "shortcode": "AAAA111111",
+      "employment_type": "Full-time",
+      "telecommuting": false,
+      "department": "Data",
+      "url": "https://apply.workable.com/j/AAAA111111",
+      "shortlink": "https://apply.workable.com/j/AAAA111111",
+      "published_on": "2026-12-01",
+      "country": "United States", "city": "New York", "state": "New York",
+      "locations": [{"country": "United States", "countryCode": "US", "city": "New York", "region": "New York", "hidden": false}],
+      "description": "<p>SYNTHETIC: model the data.</p>"
+    },
+    {
+      "title": "Data Scientist",
+      "shortcode": "AAAA111111",
+      "employment_type": "Full-time",
+      "telecommuting": false,
+      "department": "Data",
+      "url": "https://apply.workable.com/j/AAAA111111",
+      "shortlink": "https://apply.workable.com/j/AAAA111111",
+      "published_on": "2026-12-01",
+      "country": "Germany", "city": "Berlin", "state": "Berlin",
+      "locations": [{"country": "Germany", "countryCode": "DE", "city": "Berlin", "region": "Berlin", "hidden": false}],
+      "description": "<p>SYNTHETIC: model the data.</p>"
+    },
+    {
+      "title": "Office Manager",
+      "shortcode": "BBBB222222",
+      "employment_type": "Part-time",
+      "telecommuting": true,
+      "department": "Operations",
+      "url": "https://apply.workable.com/j/BBBB222222",
+      "shortlink": "https://apply.workable.com/j/BBBB222222",
+      "published_on": "2026-12-02",
+      "country": "Greece", "city": "Athens", "state": "Attica",
+      "locations": [{"country": "Greece", "countryCode": "GR", "city": "Athens", "region": "Attica", "hidden": false}],
+      "description": "<p>SYNTHETIC: run the office.</p>"
+    }
+  ]
+}

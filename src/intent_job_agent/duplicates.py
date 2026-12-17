@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 from .config import Settings
 from .domain import Job
 
-COMPANY_SITES = frozenset({"workday", "greenhouse", "lever", "ashby", "avature"})
+COMPANY_SITES = frozenset({"workday", "greenhouse", "lever", "ashby", "smartrecruiters", "workable", "avature"})
 COMPANY_WORDS = frozenset({"inc", "llc", "ltd", "corp", "corporation", "co", "company", "the"})
 
 

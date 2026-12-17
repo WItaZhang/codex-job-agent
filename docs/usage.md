@@ -81,7 +81,7 @@ Codex 与 Claude Code 的项目配置仅放行指定的提交级工具，不扩�
    - 搜索设置：参照 [docs/examples/searches.example.yaml](../docs/examples/searches.example.yaml)，存为 `data/local/searches.yaml`
      （按关键词 × 地点搜索，与 ApplyPilot 相同；也可以让 agent 根据你的意图生成）
    - 可选：`employers.yaml`（Workday 雇主，见 [示例](../docs/examples/employers.example.yaml)）、`sites.yaml`（smartextract 站点）、
-     `boards.yaml`（Greenhouse / Lever / Ashby / Avature，见 [示例](../docs/examples/boards.example.yaml)）
+     `boards.yaml`（Greenhouse / Lever / Ashby / SmartRecruiters / Workable / Avature，见 [示例](../docs/examples/boards.example.yaml)）
    - 其他来源的岗位：参照 [docs/examples/jobs.example.json](../docs/examples/jobs.example.json)，存为 `data/local/jobs.json` 后导入
 3. 从仓库根目录启动 Claude Code，审阅项目指令及 `.claude/settings.json` 审批设置并完成项目信任。第一次批准项目 `intent-agent` MCP 服务；`claude mcp get intent-agent` 显示 Pending approval 时，回到交互界面批准，不要放宽全局权限。
 4. 第一次：对 agent 说"用 data/local/intent.yaml 初始化我的意图"。

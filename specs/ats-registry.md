@@ -16,6 +16,7 @@
 字段：
 
 - SmartRecruiters：标题取 `name`；链接是 `https://jobs.smartrecruiters.com/<board>/<id>`；地点取 `location.fullLocation`，没有时用城市、地区、国家拼；`attributes` 记 `country`（ISO 国家代码，大写）、`workplace_type`（`remote` / `hybrid` / `onsite`，两个标志都是布尔值时才记）、`department`、`function`、`employment_type`、`experience_level`、`published_at`。
+- 两种类型和已有三种一样：`boards.yaml` 里写了非空 `company` 的看板，抓到的岗位带 `attributes.configured_company`，适用 spec.md 里对 Greenhouse、Lever、Ashby 显式公司名的同一条规则。
 - Workable：同一个岗位在多个地点时接口会按地点拆成多条、`shortcode` 相同，这里合成一条，地点用 `; ` 连起来；标题取 `title`，链接取 `shortlink`（没有就取 `url`）；`attributes` 记 `country`（各地点的国家代码，`; ` 连接）、`department`、`employment_type`、`published_at`、`is_remote`。
 
 ## 2. 登记表扫描

@@ -1,0 +1,64 @@
+{
+  "_comment": "SYNTHETIC SmartRecruiters /v1/companies/<board>/postings page; shape checked against the live API on 2026-12-17.",
+  "offset": 0,
+  "limit": 100,
+  "totalFound": 2,
+  "content": [
+    {
+      "id": "7000000000000001",
+      "name": "Machine Learning Engineer",
+      "refNumber": "REF0001",
+      "releasedDate": "2026-12-10T00:00:00.000Z",
+      "location": {
+        "city": "Austin",
+        "region": "TX",
+        "country": "us",
+        "remote": false,
+        "hybrid": true,
+        "fullLocation": "Austin, , TX, United States"
+      },
+      "department": {
+        "label": "Engineering"
+      },
+      "function": {
+        "id": "engineering",
+        "label": "Engineering"
+      },
+      "typeOfEmployment": {
+        "id": "permanent",
+        "label": "Full-time"
+      },
+      "experienceLevel": {
+        "id": "associate",
+        "label": "Associate"
+      },
+      "ref": "https://api.smartrecruiters.com/v1/companies/synthco/postings/7000000000000001"
+    },
+    {
+      "id": "7000000000000002",
+      "name": "Account Executive",
+      "releasedDate": "2026-12-11T00:00:00.000Z",
+      "location": {
+        "city": "Sydney",
+        "region": "NSW",
+        "country": "au",
+        "remote": true,
+        "hybrid": false
+      },
+      "department": {},
+      "function": {
+        "id": "sales",
+        "label": "Sales"
+      },
+      "typeOfEmployment": {
+        "id": "permanent",
+        "label": "Full-time"
+      },
+      "experienceLevel": {
+        "id": "mid_senior_level",
+        "label": "Mid-Senior Level"
+      },
+      "ref": "https://api.smartrecruiters.com/v1/companies/synthco/postings/7000000000000002"
+    }
+  ]
+}
