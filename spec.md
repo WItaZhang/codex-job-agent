@@ -14,6 +14,8 @@ A保留4.1–4.9；B保留4.10及填表模块；JSON/CSV/applications是交接�
 
 本次独立开发实验的窄例外：[联网经历与跨批次学习](specs/network-experience.md)。仅操作经历与宿主复盘，不改变偏好、评分或业务授权；不依赖未合并的长期记忆实验。
 
+新增岗位来源（2026-12-17）：[SmartRecruiters / Workable 看板与 career-ops 登记表扫描](specs/ats-registry.md)；[SimplifyJobs New-Grad 列表与 LinkedIn 职位提醒邮件](specs/newgrad-alerts.md)。
+
 ## 2. 使用者与授权
 
 面向能够按README使用Git/uv和Codex或Claude Code的用户；支持OS和实际版本以验证证据声明。用户在自己的宿主明确授予业务范围，作者全权委托仅属于本项目开发/作者会话，不能继承给其他用户。真实label/个人事实不能编造；意图写入仍走proposal及唯一入口，代理选择如实记来源。
@@ -313,6 +315,8 @@ exception 默认为空。新增一个 exception 必须**同时满足**以下条�
 
 > 填表（填到提交前、读回核对、独立评审、录制重放）从 2026-10-15 起拆成独立模块，规格见 [specs/form-fill.md](specs/form-fill.md)，决定记录见 [specs/form-fill.decisions.md](specs/form-fill.decisions.md)。开放题答案库（申请人自己的开放题例子，注入填表指令）是独立模块，规格见 [specs/open-answers.md](specs/open-answers.md)（决定 35）。从 2026-10-20 起，抽查的岗位和"停在提交前"名单上的公司由它来填（第 1 条，§10 第 86–96 条）。
 
+> 投递批次给每个岗位开浏览器前先做只读的下架检查，明确下架的直接记 `failed`/`expired`、不开浏览器，判断不了照常投，见 [specs/apply-liveness.md](specs/apply-liveness.md)。
+
 > 独立填表的原页接续、一次性邮箱码交接及重复继续去重见 [specs/form-fill-resume.md](specs/form-fill-resume.md)（决定 39、模块决定 42）。它沿用只填不交约束，不更新 /apply 的 held 清单；运行结束或页面可读不代表已填完。
 
 用户 2026-10-14 决定借用 ApplyPilot 的自动投递（`apply/`），并选定以下规则。系统要通用：别人填上自己的资料也能用，个人的写作规则、知识库可以接进来。
@@ -601,7 +605,7 @@ exception 默认为空。新增一个 exception 必须**同时满足**以下条�
 ### 切片 2f 的补充（2026-10-11 用户确认）
 
 30. 每日流程分三个模块：① 拉岗位并打标签（不管当天校不校准）；② 选 7+3、打 label、校准意图；③ 按当前意图生成投递清单。本切片做 ① 和 ②；③ 和自动投递以后单独设计（资格判断依赖背景层，见切片 3）。
-31. **预打标签**（`pretag.py`，代码，不用模型）：从地点、`workplace_type` / `is_remote`、`employment_type` 字段和标题读出 location、work_mode、employment_type、seniority；标题里出现词表别名的 role / specialty / domain / tech_stack 只作建议。只有读得没有歧义的维度算"有把握"（例如 "New York, NY" → `location.us.new_york`；"Somewhere Nice" 读不出就不打）。
+31. **预打标签**（`pretag.py`，代码，不用模型）：从地点、`workplace_type` / `is_remote`、`employment_type` 字段和标题读出 location、work_mode、employment_type、seniority；也从正文读出明确的拒绝担保、仅限公民或同等身份、必须有美国安全许可，打 `sponsorship.no_sponsorship`（规则见 [specs/pretag-sponsorship.md](specs/pretag-sponsorship.md)）；标题里出现词表别名的 role / specialty / domain / tech_stack 只作建议。只有读得没有歧义的维度算"有把握"（例如 "New York, NY" → `location.us.new_york`；"Somewhere Nice" 读不出就不打）。
     - **标题里的 Manager 表示 senior**（用户 2026-10-13 在 /today 里指出 "Manager, Data Science and Machine Learning (Risk and Fraud)" 没被识别为 senior，原话"除了 pm 之外的场景出现 manager，indicate seniority"，当天选定下面的范围）。标题写了明确级别（Senior / Sr / Staff / Principal、Junior / Jr、New Grad / Entry level / Early Career）时以明确级别为准，例如 "Area Manager - New Grad" → `seniority.new_grad`。没有明确级别时，标题里出现整词 Manager 就打 `seniority.senior`，算有把握。
     - PM 类标题除外，这类标题里的 Manager 是岗位名，不代表级别：Product Manager（含 Technical / Engineering Product Manager 等）、Program Manager（含 Technical Program Manager）、Project Manager、Product Marketing Manager。只认这几个连写的词组，所以 "Manager, Product Management"（管理 PM 的岗位）仍算 senior；"Senior Product Manager" 因为有 Senior 也算 senior。
     - 子 agent 打完整标签时用同一条规则（第 35 条）。规则加入之前已经打好标签的岗位不自动改：只读列出受影响的岗位，由用户逐个决定是否用 `correct_tags` 修正。

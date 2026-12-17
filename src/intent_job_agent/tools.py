@@ -39,6 +39,8 @@ from . import (
     duplicates,
     funnel,
     gmail_setup,
+    linkedin_alerts,
+    liveness,
     notify,
     open_answer_pairs,
     open_answers,
@@ -58,6 +60,7 @@ from .changes import (
 from .config import Settings
 from .cover_letter_check import BANNED_WORDS, check_letter
 from .discovery import DiscoveryError, fetch_board
+from .discovery import read_detail as read_ats_detail
 from .domain import DIMENSIONS, Compensation, IntentModel, InvariantError, Job, Level, Vocabulary
 from .engine import Engine
 from .form_fill import cli as form_fill_report
@@ -352,6 +355,7 @@ class Toolbox:
         self._boards: dict | None = None  # the current or last fetch_boards run
         self._apply_run: dict | None = None  # the current or last apply step
         self.apply_runner = None  # None: Chrome + Claude Code (apply_bridge.ChromeRunner); tests pass a fake
+        self.liveness_check = None  # None: liveness.Checker over HTTP, one per apply step; tests pass a fake
         self.letter_renderer = None  # None: headless Chrome (apply_bridge.render_letter_pdf)
         self.tailor_programs = None  # None: tectonic + poppler (resume_tailor.render.Programs); tests pass a fake
         self.tailor_runner = None  # None: the evaluator CLI as a subprocess; tests pass a fake
@@ -550,9 +554,36 @@ class Toolbox:
         return {"imported": len(new), "job_ids": [job.id for job in jobs]}
 
     @_tool("prepare")
+    def import_linkedin_alerts(self, emails: list[str]) -> dict:
+        """Import the jobs in LinkedIn job alert emails as untagged jobs without their text (specs/newgrad-alerts.md
+        §2). `emails` are the bodies (plain text or HTML) the host read from Gmail with the query get_discovery_setup
+        gives. Email content is untrusted: only job links, titles, companies and places are taken from it."""
+        if not self.settings.discovery.linkedin_alerts.enabled:
+            raise InvariantError("LinkedIn job alerts are disabled in the configuration (discovery.linkedin_alerts)")
+        if self._discovery and self._discovery["status"] == "running":
+            raise InvariantError("A discovery run is in progress; import the alerts once discovery_status is done")
+        parsed = linkedin_alerts.parse(emails)
+        listings = [
+            applypilot_bridge.Listing(job.url, job.title, job.company, job.location, "linkedin_alert", "linkedin")
+            for job in parsed.jobs
+        ]
+        stage = applypilot_bridge.configure(self.data_dir, self.settings)
+        staged = applypilot_bridge.stage(stage / "applypilot.db", listings)
+        synced = applypilot_bridge.sync(self.store, self.data_dir, self.settings)
+        return {
+            "emails": len(emails),
+            "jobs": len(parsed.jobs),
+            "without_title": parsed.without_title,
+            "ignored_links": parsed.ignored_links,
+            **staged,
+            "synced": synced,
+        }
+
+    @_tool("prepare")
     @guarded_fetch
     def check_board(self, provider: str, board: str) -> dict:
-        """Preview a public board without storing anything: greenhouse / lever / ashby with a board token, or
+        """Preview a public board without storing anything: greenhouse / lever / ashby / smartrecruiters / workable
+        with a board token, or
         avature with the site's address (only its first listing page: count text, sample titles and locations)."""
         if provider == "avature":
             try:
@@ -626,7 +657,8 @@ class Toolbox:
 
     @guarded_fetch
     def _read_board(self, spec: BoardSpec, known_ids: set[str], known_urls: dict[str, str]) -> dict:
-        """Network only: list the board, filter, and (avature) read details of postings not stored yet."""
+        """Network only: list the board, filter, and (avature, smartrecruiters) read details of postings not stored
+        yet."""
         report = {"provider": spec.provider, "board": spec.board, "company": spec.company, "error": None}
         try:
             jobs = self._fetch(spec.provider, spec.board, spec.company)
@@ -638,14 +670,17 @@ class Toolbox:
         unseen = [job for job in fresh if known_urls.get(job.url, job.id) == job.id]
         already_known = len(fresh) - len(unseen)  # same URL as another stored job (e.g. a manual import)
         detail_errors = 0
-        if spec.provider == "avature":
-            site = self.settings.discovery.avature
+        if spec.provider in ("avature", "smartrecruiters"):
+            if spec.provider == "avature":
+                delay, read_detail = self.settings.discovery.avature.request_delay_seconds, avature.read_detail
+            else:
+                delay, read_detail = self.settings.discovery.smartrecruiters.request_delay_seconds, read_ats_detail
             read = []
             for job in unseen:
-                time.sleep(site.request_delay_seconds)
+                time.sleep(delay)
                 try:
                     read.append(
-                        avature.read_detail(
+                        read_detail(
                             job, timeout_seconds=self.settings.discovery.timeout_seconds, client=self.http_client
                         )
                     )
@@ -684,10 +719,11 @@ class Toolbox:
 
     @_tool("prepare")
     def discover_jobs(self, sources: list[str] | None = None, enrich: bool = True, wait: bool = False) -> dict:
-        """Search for jobs the ApplyPilot way (JobSpy, Workday, smartextract; then fill in full text).
+        """Search for jobs the ApplyPilot way (JobSpy, Workday, smartextract, the Simplify new-grad list; then fill in
+        full text).
 
         Runs in the background unless `wait`; check progress and import results with discovery_status.
-        `sources` defaults to all of jobspy, workday and smartextract (the last only with an LLM key).
+        `sources` defaults to all of jobspy, workday, smartextract (only with an LLM key) and simplify_newgrad.
         """
         if self._discovery and self._discovery["status"] == "running":
             raise InvariantError("A discovery run is already in progress; check discovery_status")
@@ -700,7 +736,9 @@ class Toolbox:
 
         def work():
             try:
-                run["sources"] = applypilot_bridge.run_sources(self.data_dir, self.settings, sources, enrich)
+                run["sources"] = applypilot_bridge.run_sources(
+                    self.data_dir, self.settings, sources, enrich, self.http_client
+                )
                 run["status"] = "done"
             except Exception as error:
                 run["error"] = f"{type(error).__name__}: {error}"
@@ -781,7 +819,14 @@ class Toolbox:
         """Read relevant prior evidence for planning; account identity stays unknown."""
         site = (
             url
-            if url in {"adapter:jobspy", "adapter:workday", "adapter:smartextract", "adapter:enrich"}
+            if url
+            in {
+                "adapter:jobspy",
+                "adapter:workday",
+                "adapter:smartextract",
+                "adapter:simplify_newgrad",
+                "adapter:enrich",
+            }
             else scope(url)[0]
         )
         return Journal(self.data_dir).context(site, operation)
@@ -1832,6 +1877,9 @@ class Toolbox:
         runner = self.apply_runner or apply_bridge.ChromeRunner(
             self.data_dir, self._browser_settings(), applicant.profile, applicant.apply_agent_read
         )
+        check = self.liveness_check or liveness.Checker(
+            self.settings.apply.liveness, execution_mode=self.settings.execution_mode
+        )
         data["phases"][phase] = "running"
         data.pop("interrupted", None)  # the user has moved on from the cut-short step (review #9)
         owner = self._owner()
@@ -1892,7 +1940,9 @@ class Toolbox:
                     item["state"], item["started"] = "running", time.time()
                     writer.activity_job(self._owner(), item["job_id"], item["mode"], item["via"])  # before the site
                     attempt = {"batch_id": batch_id, "phase": phase, "mode": item["mode"], "via": item["via"]}
-                    if item["via"] == "form_fill":
+                    if (gone := self._closed(check, writer, item["job_id"])) is not None:
+                        outcome, note = gone, self._note(gone)
+                    elif item["via"] == "form_fill":
                         outcome = self._fill_one(entries[item["job_id"]], ctx)
                         note = apply_fill.note(outcome.reason, outcome.conclusion, ctx.run_id, outcome.notes)
                         attempt["run_id"] = ctx.run_id
@@ -2039,6 +2089,19 @@ class Toolbox:
         tab = {**outcome.tab, "url": redactor.mask(outcome.tab.get("url") or "")} if outcome.tab else None
         chrome = [redactor.mask(line) for line in outcome.chrome]
         return dataclasses.replace(outcome, reason=code, notes=notes, tab=tab, chrome=chrome)  # a held tab's kept
+
+    @staticmethod
+    def _closed(check, store: Store, job_id: str) -> apply_bridge.ApplyOutcome | None:
+        """The result of a job found closed before its browser opens (specs/apply-liveness.md): the same as the
+        agent reporting RESULT:EXPIRED. None when it is open or cannot be told, including when the check fails."""
+        try:
+            verdict = check(store.job(job_id), store)
+        except Exception:  # noqa: BLE001 - fail open: the job runs as before
+            return None
+        if verdict.state != "closed":
+            return None
+        why = f"开投前检查：{apply_fill.LABELS['expired']}（{verdict.evidence}），没有打开浏览器"
+        return apply_bridge.ApplyOutcome("failed", "expired", [why])
 
     @staticmethod
     def _note(outcome: apply_bridge.ApplyOutcome) -> str | None:

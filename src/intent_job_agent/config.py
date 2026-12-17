@@ -34,6 +34,40 @@ class AvatureDiscovery(_Section):
     max_pages: int
 
 
+class SmartRecruitersDiscovery(_Section):
+    """Detail reads of SmartRecruiters postings, whose list carries no text (specs/ats-registry.md §1)."""
+
+    request_delay_seconds: float = Field(default=0.5, ge=0)
+
+
+class RegistryScan(_Section):
+    """Ranking a community board registry by matching postings, to pick boards from (specs/ats-registry.md §2)."""
+
+    state_file: str = "registry_scan.sqlite"  # under storage.data_dir
+    output_file: str = "boards.candidates.registry.yaml"  # under storage.data_dir
+    skip_files: tuple[str, ...] = ()  # boards files to skip besides discovery.boards_file, under storage.data_dir
+    request_delay_seconds: float = Field(default=1, ge=0)
+    max_requests: int = Field(default=300, gt=0)
+    rescan_days: int = Field(default=30, gt=0)
+    error_retry_days: int = Field(default=7, gt=0)
+    samples: int = Field(default=3, ge=0)
+
+
+class SimplifyNewGrad(_Section):
+    """The SimplifyJobs New-Grad list (specs/newgrad-alerts.md §1)."""
+
+    enabled: bool = True
+    url: str = "https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json"
+    max_age_days: int = Field(default=7, gt=0)
+
+
+class LinkedInAlerts(_Section):
+    """LinkedIn job alert emails the host reads from Gmail (specs/newgrad-alerts.md §2)."""
+
+    enabled: bool = True
+    gmail_query: str = "from:jobalerts-noreply@linkedin.com newer_than:2d"
+
+
 class Discovery(_Section):
     timeout_seconds: float
     boards_file: str
@@ -44,6 +78,10 @@ class Discovery(_Section):
     proxy_env: str
     show_browser_window: bool = False  # smartextract's second read of a thin page; True: a visible window
     avature: AvatureDiscovery
+    smartrecruiters: SmartRecruitersDiscovery = SmartRecruitersDiscovery()
+    registry_scan: RegistryScan = RegistryScan()
+    simplify_newgrad: SimplifyNewGrad = SimplifyNewGrad()
+    linkedin_alerts: LinkedInAlerts = LinkedInAlerts()
 
 
 class Tagging(_Section):
@@ -113,6 +151,36 @@ class ApplyGateWait(_Section):
     max_waits: int = Field(gt=0)  # waits for one job in one re-run; one more gate counts as not cleared in time
 
 
+class ApplyLiveness(_Section):
+    """The check before an apply step opens a browser for a job (specs/apply-liveness.md). The defaults repeat
+    configs/default.yaml for workspaces whose settings.yaml predates this section."""
+
+    enabled: bool = True
+    timeout_seconds: float = Field(default=10, gt=0)
+    request_delay_seconds: float = Field(default=2, ge=0)
+    max_body_bytes: int = Field(default=2_000_000, gt=0)
+    user_agent: str = (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/130.0.0.0 Safari/537.36"
+    )
+    skip_hosts: list[str] = Field(default_factory=lambda: ["linkedin.com", "indeed.com"])
+    closed_statuses: list[int] = Field(default_factory=lambda: [404, 410])
+    closed_query_keys: list[str] = Field(default_factory=lambda: ["error"])
+    closed_phrases: list[str] = Field(
+        default_factory=lambda: [
+            "no longer accepting applications",
+            "this position has been filled",
+            "job is no longer available",
+            "position is no longer available",
+            "posting is no longer available",
+            "this job has expired",
+            "job posting has expired",
+            "this job is closed",
+            "job you are looking for is no longer",
+        ]
+    )
+
+
 class Apply(_Section):
     browser_executable: str | None = None
     browser_headless: bool = False
@@ -139,6 +207,7 @@ class Apply(_Section):
     notify: bool  # a macOS notification when a step ends and jobs wait for the user (spec 4.10 item 10)
     watchdog: ApplyWatchdog
     gate_wait: ApplyGateWait
+    liveness: ApplyLiveness = Field(default_factory=ApplyLiveness)
 
 
 class FormFill(_Section):

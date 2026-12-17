@@ -120,6 +120,8 @@ def resolve_settings(*, config: str | None = None, workspace: str | None = None)
 
 
 def main(argv=None) -> int:
+    from .discovery import PROVIDERS
+
     parser = argparse.ArgumentParser(description="Internal prerelease: workspace initialization and your own Chrome")
     sub = parser.add_subparsers(dest="command", required=True)
     init = sub.add_parser("init")
@@ -128,8 +130,34 @@ def main(argv=None) -> int:
     paths = chrome.add_mutually_exclusive_group()
     paths.add_argument("--config")
     paths.add_argument("--workspace")
+    scan = sub.add_parser("registry-scan", help="rank a community board registry into candidate boards")
+    scan_paths = scan.add_mutually_exclusive_group()
+    scan_paths.add_argument("--config")
+    scan_paths.add_argument("--workspace")
+    scan.add_argument("--registry", required=True, help="the registry's boards directory: <dir>/<ats>/*.ndjson")
+    scan.add_argument("--provider", action="append", choices=PROVIDERS, help="only these ATS (repeatable)")
+    scan.add_argument("--title-include", action="append", help="title words (repeatable); default: boards.yaml's")
+    scan.add_argument("--max-requests", type=int, help="request budget of this run")
+    scan.add_argument("--limit-per-provider", type=int, help="boards per ATS in this run")
+    scan.add_argument("--retry-errors", action="store_true", help="retry failed boards now")
+    scan.add_argument("--output", help="candidates file; default: discovery.registry_scan.output_file")
     args = parser.parse_args(argv)
     try:
+        if args.command == "registry-scan":
+            from . import registry_scan
+
+            report = registry_scan.run(
+                resolve_settings(config=args.config, workspace=args.workspace),
+                Path(args.registry),
+                providers=args.provider,
+                title_include=args.title_include,
+                max_requests=args.max_requests,
+                limit_per_provider=args.limit_per_provider,
+                retry_errors=args.retry_errors,
+                output=args.output,
+            )
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 0
         if args.command == "chrome":
             from . import browser_session
 

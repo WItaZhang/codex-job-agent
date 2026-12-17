@@ -1,4 +1,4 @@
-"""Read-only public ATS feeds (Greenhouse, Lever, Ashby), normalized into untagged jobs.
+"""Read-only public ATS feeds (Greenhouse, Lever, Ashby, SmartRecruiters, Workable), normalized into untagged jobs.
 
 Adapted from `src/applypilot_agent/discovery.py` on this repository's `main` branch (see NOTICE.md).
 
@@ -6,6 +6,8 @@ Protocol references (checked 2026-10-02 for the original):
 https://docs.greenhouse.io/job-board.html
 https://github.com/lever/postings-api
 https://developers.ashbyhq.com/docs/public-job-posting-api
+https://developers.smartrecruiters.com/docs/posting-api and Workable's account widget API (both checked 2026-12-17
+against live boards; specs/ats-registry.md §1)
 
 Only explicit board tokens are fetched, from fixed HTTPS API origins. Returned job URLs are validated
 but never fetched. A feed error fails the whole board, so an outage is never mistaken for an empty
@@ -27,10 +29,21 @@ from bs4 import BeautifulSoup
 from .domain import Job, Salary
 from .network_experience import Paused, parsed_response, request
 
-PROVIDERS = ("greenhouse", "lever", "ashby")
+PROVIDERS = ("greenhouse", "lever", "ashby", "smartrecruiters", "workable")
 _BOARD_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}\Z")
+# A board name may also hold a dot, like a domain name (Ashby's `affinity.co`); never first, so no `.` or `..`.
+BOARD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 _HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 _LEVER_PAGE_SIZE = 100
+_SMARTRECRUITERS_PAGE_SIZE = 100
+_SMARTRECRUITERS_LABELS = {
+    "department": "department",
+    "function": "function",
+    "typeOfEmployment": "employment_type",
+    "experienceLevel": "experience_level",
+}
+# A SmartRecruiters detail's text sections, company context first.
+_SMARTRECRUITERS_SECTIONS = ("companyDescription", "jobDescription", "qualifications", "additionalInformation")
 _LEVER_PERIODS = {"per-year-salary": "year", "per-month-salary": "month", "per-hour-wage": "hour"}
 _ASHBY_PERIODS = {"1 YEAR": "year", "1 MONTH": "month", "1 HOUR": "hour"}
 
@@ -254,6 +267,76 @@ def _ashby(item: dict, board: str) -> dict:
     }
 
 
+def _smartrecruiters(item: dict, board: str) -> dict:
+    """A list entry carries no text; `read_detail` reads it for the postings worth keeping."""
+    external_id = _external_id(item.get("id"))
+    place = _object(item.get("location", {}), "location")
+    parts = _optional_text(place, "fullLocation").split(",")  # the feed may leave a part empty
+    if not any(part.strip() for part in parts):
+        parts = [_optional_text(place, key) for key in ("city", "region", "country")]
+    location = ", ".join(part.strip() for part in parts if part.strip())
+    attributes = {
+        target: label
+        for source, target in _SMARTRECRUITERS_LABELS.items()
+        if item.get(source) is not None and (label := _optional_text(_object(item[source], source), "label"))
+    }
+    attributes.update(_attributes(item, {"releasedDate": "published_at"}))
+    if country := _optional_text(place, "country"):
+        attributes["country"] = country.upper()
+    remote, hybrid = place.get("remote"), place.get("hybrid")
+    if isinstance(remote, bool) and isinstance(hybrid, bool):
+        attributes["workplace_type"] = "hybrid" if hybrid else "remote" if remote else "onsite"
+    return {
+        "source_id": f"{board}:{external_id}",
+        # The public page resolves by posting id alone.
+        "url": f"https://jobs.smartrecruiters.com/{board}/{external_id}",
+        "title": item.get("name"),
+        "location": location,
+        "description": "",
+        "attributes": attributes,
+        "salary": None,
+    }
+
+
+def _workable_place(place: dict) -> str:
+    region = _optional_text(place, "region") or _optional_text(place, "state")
+    return ", ".join(part for part in (_optional_text(place, "city"), region, _optional_text(place, "country")) if part)
+
+
+def _workable(item: dict, board: str) -> dict:
+    """`locations` holds every place of a posting the feed fanned out (see `_fold_workable`)."""
+    places = [place for place in item["locations"] if place.get("hidden") is not True] or [item]
+    attributes = _attributes(
+        item, {"department": "department", "employment_type": "employment_type", "published_on": "published_at"}
+    )
+    codes = [code.upper() for place in places if (code := _optional_text(place, "countryCode"))]
+    if codes:
+        attributes["country"] = "; ".join(dict.fromkeys(codes))
+    if item.get("telecommuting") is not None:
+        if not isinstance(item["telecommuting"], bool):
+            raise DiscoveryError("telecommuting must be a boolean")
+        attributes["is_remote"] = str(item["telecommuting"]).lower()
+    return {
+        "source_id": f"{board}:{_external_id(item.get('shortcode'))}",
+        "url": item.get("shortlink") or item.get("url"),
+        "title": item.get("title"),
+        "location": "; ".join(dict.fromkeys(text for place in places if (text := _workable_place(place)))),
+        "description": _optional_text(item, "description"),
+        "attributes": attributes,
+        "salary": None,
+    }
+
+
+def _fold_workable(items: list[dict]) -> list[dict]:
+    """The widget lists a multi-location posting once per place under one shortcode: one posting, all places."""
+    folded: dict[str, dict] = {}
+    for item in items:
+        places = _objects(item.get("locations", []), "locations")
+        first = folded.setdefault(json.dumps(item.get("shortcode")), {**item, "locations": []})
+        first["locations"] = [*first["locations"], *places]
+    return list(folded.values())
+
+
 def _get(client: httpx.Client, url: str, params: dict, timeout: float) -> Any:
     try:
         response = request(
@@ -279,8 +362,8 @@ def fetch_board(
     """
     if provider not in PROVIDERS:
         raise DiscoveryError(f"Unsupported board type {provider!r}; expected one of {', '.join(PROVIDERS)}")
-    if not isinstance(board, str) or not _BOARD_TOKEN.fullmatch(board):
-        raise DiscoveryError("board must be a 1-128 character alphanumeric, underscore, or hyphen token")
+    if not isinstance(board, str) or not BOARD.fullmatch(board):
+        raise DiscoveryError("board must be a 1-128 character alphanumeric, underscore, hyphen, or dot token")
     if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int | float):
         raise DiscoveryError("timeout_seconds must be a finite positive number")
     if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
@@ -291,7 +374,13 @@ def fetch_board(
 
     company = company.strip() or board
     jobs: dict[str, Job] = {}
-    parse = {"greenhouse": _greenhouse, "lever": _lever, "ashby": _ashby}[provider]
+    parse = {
+        "greenhouse": _greenhouse,
+        "lever": _lever,
+        "ashby": _ashby,
+        "smartrecruiters": _smartrecruiters,
+        "workable": _workable,
+    }[provider]
 
     def add(items: list[dict]) -> None:
         for index, item in enumerate(items):
@@ -346,6 +435,40 @@ def fetch_board(
             "Ashby response",
         )
         add(_objects(response.get("jobs"), "jobs"))
+    elif provider == "workable":
+        response = _object(
+            _get(
+                client,
+                f"https://apply.workable.com/api/v1/widget/accounts/{board}",
+                {"details": "true"},
+                timeout_seconds,
+            ),
+            "Workable response",
+        )
+        add(_fold_workable(_objects(response.get("jobs"), "jobs")))
+    elif provider == "smartrecruiters":
+        offset = 0
+        while True:
+            page = _object(
+                _get(
+                    client,
+                    f"https://api.smartrecruiters.com/v1/companies/{board}/postings",
+                    {"limit": _SMARTRECRUITERS_PAGE_SIZE, "offset": offset},
+                    timeout_seconds,
+                ),
+                "SmartRecruiters response",
+            )
+            items = _objects(page.get("content"), "content")
+            total = page.get("totalFound")
+            if isinstance(total, bool) or not isinstance(total, int):
+                raise DiscoveryError("SmartRecruiters totalFound must be an integer")
+            previous_count = len(jobs)
+            add(items)
+            offset += len(items)
+            if len(items) < _SMARTRECRUITERS_PAGE_SIZE or offset >= total:
+                break
+            if len(jobs) == previous_count:
+                raise DiscoveryError("SmartRecruiters pagination made no progress; refusing a partial or repeated feed")
     else:
         skip = 0
         while True:
@@ -366,3 +489,30 @@ def fetch_board(
                 raise DiscoveryError("Lever pagination made no progress; refusing a partial or repeated feed")
             skip += len(items)
     return list(jobs.values())
+
+
+@parsed_response
+def read_detail(job: Job, *, timeout_seconds: float, client: httpx.Client | None = None) -> Job:
+    """A SmartRecruiters posting with the text its list entry lacks; raises rather than return it without."""
+    if job.source != "smartrecruiters" or not BOARD.fullmatch(job.board):
+        raise DiscoveryError("Only SmartRecruiters postings need a detail read")
+    if client is None:
+        with httpx.Client() as owned:
+            return read_detail(job, timeout_seconds=timeout_seconds, client=owned)
+    posting = _external_id(urlsplit(job.url).path.rsplit("/", 1)[-1])
+    detail = _object(
+        _get(
+            client, f"https://api.smartrecruiters.com/v1/companies/{job.board}/postings/{posting}", {}, timeout_seconds
+        ),
+        "SmartRecruiters posting",
+    )
+    try:
+        sections = _object(_object(detail.get("jobAd"), "jobAd").get("sections"), "sections")
+        parts = [
+            _optional_text(_object(sections[key], key), "text")
+            for key in _SMARTRECRUITERS_SECTIONS
+            if sections.get(key) is not None
+        ]
+    except ValueError as exc:
+        raise DiscoveryError(f"Invalid smartrecruiters/{job.board} posting {posting}: {exc}") from exc
+    return job.model_copy(update={"description": _html_to_text("\n".join(part for part in parts if part))})

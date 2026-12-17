@@ -12,10 +12,13 @@ import json
 import os
 import re
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import httpx
 import yaml
 
 from .config import Settings
@@ -23,7 +26,9 @@ from .domain import InvariantError, Job, Salary
 from .pretag import read_locations
 from .store import Store
 
-SOURCES = ("jobspy", "workday", "smartextract")
+SOURCES = ("jobspy", "workday", "smartextract", "simplify_newgrad")
+# Sources that give a list without job text; their rows are staged by `stage` (specs/newgrad-alerts.md).
+LISTING_SOURCES = ("simplify_newgrad", "linkedin_alert")
 LLM_ENV = ("GEMINI_API_KEY", "OPENAI_API_KEY", "LLM_URL")  # ApplyPilot's provider variables
 _SALARY = re.compile(r"^([A-Z]{3}|\$)?([\d,]+(?:\.\d+)?)(?:-(?:[A-Z]{3}|\$)?([\d,]+(?:\.\d+)?))?(?:/(\w+))?$")
 _PERIODS = {"yearly": "year", "monthly": "month", "hourly": "hour"}
@@ -38,6 +43,47 @@ _ERROR_CHARS = 300
 
 def staging_dir(data_dir: Path, settings: Settings) -> Path:
     return Path(data_dir) / settings.discovery.applypilot_dir
+
+
+@dataclass(frozen=True)
+class Listing:
+    """A posting from a list without its text, staged beside ApplyPilot's rows."""
+
+    url: str
+    title: str
+    company: str
+    location: str
+    source: str  # one of LISTING_SOURCES; also the row's strategy
+    site: str  # "linkedin" keeps a LinkedIn job on the same path as JobSpy's LinkedIn rows
+    application_url: str = ""
+    attributes: dict[str, str] = field(default_factory=dict)
+
+
+def stage(path: Path, listings: list[Listing]) -> dict:
+    """Add listings to the working DB as rows without their text (specs/newgrad-alerts.md); a link already
+    there is left as it is. The DB must exist (`configure`)."""
+    now, new = datetime.now(UTC).isoformat(), 0
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS intent_agent_company (url TEXT PRIMARY KEY, company TEXT)")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS intent_agent_listing (url TEXT PRIMARY KEY, source TEXT, attributes TEXT)"
+        )
+        for item in listings:
+            inserted = db.execute(
+                "INSERT OR IGNORE INTO jobs (url, title, location, site, strategy, discovered_at, application_url) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (item.url, item.title, item.location, item.site, item.source, now, item.application_url or None),
+            ).rowcount
+            if not inserted:
+                continue
+            new += 1
+            if item.company:
+                db.execute("INSERT OR IGNORE INTO intent_agent_company VALUES (?, ?)", (item.url, item.company))
+            db.execute(
+                "INSERT OR REPLACE INTO intent_agent_listing VALUES (?, ?, ?)",
+                (item.url, item.source, json.dumps(item.attributes, ensure_ascii=False, sort_keys=True)),
+            )
+    return {"new": new, "already_staged": len(listings) - new}
 
 
 def llm_configured() -> bool:
@@ -75,6 +121,7 @@ def setup_status(data_dir: Path, settings: Settings) -> dict:
         "llm_provider": llm_provider(),
         "proxy": bool(os.environ.get(settings.discovery.proxy_env)),
         "env_file": str(data_dir / ".env"),
+        "linkedin_alerts": settings.discovery.linkedin_alerts.model_dump(),
     }
 
 
@@ -182,7 +229,7 @@ def workday_location(info: dict) -> str:
     return "; ".join(dict.fromkeys(p.strip() for p in places if isinstance(p, str) and _value(p)))
 
 
-def run_sources(data_dir: Path, settings: Settings, sources: list[str], enrich: bool) -> dict:
+def run_sources(data_dir: Path, settings: Settings, sources: list[str], enrich: bool, client=None) -> dict:
     """Run the existing production adapters; unexposed requests are a trace gap."""
     settings.require_external("job discovery", data_dir)
     from .network_dreaming import Journal, observe
@@ -191,7 +238,7 @@ def run_sources(data_dir: Path, settings: Settings, sources: list[str], enrich: 
     from .vendor.applypilot import config
 
     cfg = config.load_search_config()
-    if not cfg:
+    if set(sources) - set(LISTING_SOURCES) and not cfg:
         raise InvariantError(f"No searches.yaml in {data_dir}; create it before discovering jobs")
     proxy = os.environ.get(settings.discovery.proxy_env) or None
     reports = {}
@@ -211,6 +258,10 @@ def run_sources(data_dir: Path, settings: Settings, sources: list[str], enrich: 
 
                 workday.setup_proxy(proxy)
                 report["stats"] = workday.run_workday_discovery()
+            elif source == "simplify_newgrad":
+                report["stats"] = _simplify(config.DB_PATH, data_dir, settings, client)
+                if report["stats"] is None:
+                    report["skipped"] = "disabled in configuration"
             elif source == "smartextract":
                 if not llm_configured():
                     report["skipped"] = "no LLM key configured"
@@ -248,6 +299,21 @@ def run_sources(data_dir: Path, settings: Settings, sources: list[str], enrich: 
         )
         reports["enrich"] = report
     return json.loads(json.dumps(reports, default=str))
+
+
+def _simplify(path: Path, data_dir: Path, settings: Settings, client) -> dict | None:
+    from . import simplify_newgrad
+
+    if not settings.discovery.simplify_newgrad.enabled:
+        return None
+    if client is None:
+        with httpx.Client() as owned:
+            return _simplify(path, data_dir, settings, owned)
+    items = simplify_newgrad.download(settings, data_dir, client)
+    kept, dropped = simplify_newgrad.select(
+        items, now=datetime.now(UTC), max_age_days=settings.discovery.simplify_newgrad.max_age_days
+    )
+    return {"downloaded": len(items), "kept": len(kept), "dropped": dict(dropped), **stage(path, kept)}
 
 
 @contextmanager
@@ -387,6 +453,11 @@ def sync(store: Store, data_dir: Path, settings: Settings) -> dict:
         locations = {
             row["url"]: row["location"] for row in db.execute("SELECT url, location FROM intent_agent_location")
         }
+        listings = (
+            {row["url"]: row for row in db.execute("SELECT url, source, attributes FROM intent_agent_listing")}
+            if "intent_agent_listing" in tables
+            else {}
+        )
         rows = db.execute(
             "SELECT url, title, salary, description, location, site, strategy, full_description, application_url "
             "FROM jobs ORDER BY discovered_at"
@@ -410,10 +481,18 @@ def sync(store: Store, data_dir: Path, settings: Settings) -> dict:
                 store.mark_external(url, None, "excluded")
                 counts["excluded_titles"] += 1
                 continue
-            strategy = row["strategy"] or ""
+            strategy, listing = row["strategy"] or "", listings.get(row["url"])
             source = "jobspy" if strategy == "jobspy" else "workday" if strategy == "workday_api" else "smartextract"
-            company = companies.get(url, "") if source == "jobspy" else row["site"] if source == "workday" else ""
+            source = listing["source"] if listing else source
+            company = (
+                companies.get(url, "")
+                if source in ("jobspy", *LISTING_SOURCES)
+                else row["site"]
+                if source == "workday"
+                else ""
+            )
             attributes = {
+                **(json.loads(listing["attributes"]) if listing else {}),
                 "site": row["site"] or "",
                 "strategy": strategy,
                 "application_url": _value(row["application_url"]),

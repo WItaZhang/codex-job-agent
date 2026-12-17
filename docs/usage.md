@@ -81,7 +81,7 @@ Codex 与 Claude Code 的项目配置仅放行指定的提交级工具，不扩�
    - 搜索设置：参照 [docs/examples/searches.example.yaml](../docs/examples/searches.example.yaml)，存为 `data/local/searches.yaml`
      （按关键词 × 地点搜索，与 ApplyPilot 相同；也可以让 agent 根据你的意图生成）
    - 可选：`employers.yaml`（Workday 雇主，见 [示例](../docs/examples/employers.example.yaml)）、`sites.yaml`（smartextract 站点）、
-     `boards.yaml`（Greenhouse / Lever / Ashby / Avature，见 [示例](../docs/examples/boards.example.yaml)）
+     `boards.yaml`（Greenhouse / Lever / Ashby / SmartRecruiters / Workable / Avature，见 [示例](../docs/examples/boards.example.yaml)）
    - 其他来源的岗位：参照 [docs/examples/jobs.example.json](../docs/examples/jobs.example.json)，存为 `data/local/jobs.json` 后导入
 3. 从仓库根目录启动 Claude Code，审阅项目指令及 `.claude/settings.json` 审批设置并完成项目信任。第一次批准项目 `intent-agent` MCP 服务；`claude mcp get intent-agent` 显示 Pending approval 时，回到交互界面批准，不要放宽全局权限。
 4. 第一次：对 agent 说"用 data/local/intent.yaml 初始化我的意图"。
@@ -105,9 +105,14 @@ Codex 与 Claude Code 的项目配置仅放行指定的提交级工具，不扩�
 Glassdoor、ZipRecruiter、Google Jobs，另有 Workday 雇主搜索和 smartextract（解析招聘页面），最后打开岗位页面补全原文。
 这些都在后台进行，不开浏览器窗口：smartextract 读到内容太少的页面，会用不开窗口的 Chromium 再读一遍。想照 ApplyPilot 原样开窗口重读，在 `configs/default.yaml` 写 `discovery.show_browser_window: true`（窗口会跳到最前面）。
 
-另有可选的公司招聘板，写在 `boards.yaml` 里：Greenhouse、Lever、Ashby，以及用 Avature 搭建招聘站点的公司（如联想）。
+另有可选的公司招聘板，写在 `boards.yaml` 里：Greenhouse、Lever、Ashby、SmartRecruiters、Workable，以及用 Avature 搭建招聘站点的公司（如联想）。
 Avature 没有跨公司的搜索入口，可以对 agent 说"帮我找用 Avature 的公司"：它按你的意图搜索候选站点，逐个试读第一页，
 列成编号选项给你挑，选中的才写进 `boards.yaml`。招聘板抓取在后台运行，每家读完整个站点，只为新岗位打开详情页。
+
+想找更多看板：clone [career-ops](https://github.com/career-ops-hq/career-ops) 后运行
+`uv run intent-job-agent registry-scan --config configs/default.yaml --registry <career-ops>/employers/boards`。
+它逐个读社区登记表里前五种类型的看板（不花 token），数标题命中 `boards.yaml` 过滤词、地点在美国或未知的岗位，
+按命中数排好写进 `data/local/boards.candidates.registry.yaml`；可以中断，下次接着扫（[规格](../specs/ats-registry.md)）。
 
 - **LLM key（可选）**：只有 smartextract 和补全原文的最后一步需要。要用的话，自己在 `data/local/.env` 写一行
   `GEMINI_API_KEY=...`（或 `OPENAI_API_KEY=...`、`LLM_URL=...`），不要把 key 贴进对话。不写时 smartextract 跳过；原文增强仍会尝试确定性提取，模型兜底不可用可能失败，查看来源报告，不把跳过或失败当成已补全。

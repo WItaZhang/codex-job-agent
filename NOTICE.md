@@ -30,6 +30,13 @@ The general cover-letter skill (`.claude/skills/cover-letter/`) and the letter P
 are generalised, with the author's permission, from WItaZhang's own cover-letter skill; no personal content is
 included.
 
+`src/intent_job_agent/registry_scan.py` reads the employer registry of
+[career-ops](https://github.com/career-ops-hq/career-ops) (`employers/boards/`), "Employer registry by the
+career-ops contributors, CC BY 4.0, https://github.com/career-ops-hq/career-ops"; the license is
+https://creativecommons.org/licenses/by/4.0/. The registry is not bundled: you pass the path of your own copy, and
+the candidates file it writes repeats this attribution. The SmartRecruiters and Workable endpoints in `discovery.py`
+were checked against career-ops' providers (MIT License); no code is copied from them.
+
 Accordingly this project is licensed under the GNU Affero General Public License v3.0 only
 (`AGPL-3.0-only`); the full text is in [LICENSE](LICENSE). Nothing here claims affiliation with the
 upstream maintainers.
