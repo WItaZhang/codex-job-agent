@@ -91,6 +91,10 @@ def test_explicit_limits_hold_no_sponsorship_with_confidence(description):
         "Q-level clearance requires U.S. citizenship.",
         "You must be a U.S. citizen to be considered for a security clearance.",
         "Only U.S. persons are eligible to access such information without an export license.",
+        "ITAR: applicant must be a (i) U.S. citizen or national, (ii) U.S. lawful permanent resident, (iii) refugee "
+        "under 8 U.S.C.\n* 1157, or (iv) asylee under 8 U.S.C.\n* 1158, or be eligible to obtain the required "
+        "authorizations from the U.S. Department of State.",
+        "We do not currently offer employer-sponsored health insurance.",
         "Must have the ability to hold UK security clearance.",
         "Must be authorized to work in the United States.",
     ],
@@ -104,7 +108,7 @@ def test_unclear_or_contradicted_text_leaves_sponsorship_to_the_tagger(descripti
 def test_sponsorship_reading_leaves_the_other_dimensions_alone():
     job = Job(
         id="j",
-        title="Senior ML Engineer",
+        title="Senior Engineer",
         location="Austin, TX",
         tags=[],
         description="Visa sponsorship is not available.",

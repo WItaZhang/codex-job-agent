@@ -103,6 +103,88 @@ _MANAGER = re.compile(r"\bmanager\b")
 _INTERN = re.compile(r"\b(intern|internship|co-op)\b")
 _TITLE_DIMENSIONS = ("role", "specialty", "domain", "tech_stack")
 
+# Visa and status limits stated in the posting text (specs/pretag-sponsorship.md). Each sentence is read on its own,
+# after lower-casing and writing "U.S." as "us".
+_REFUSING = (
+    r"(?:will not|won't|wont|would not|cannot|can not|can't|unable to|not able to|does not|do not|doesn't|don't|"
+    r"is not|are not|isn't|aren't|not currently|currently not|no longer|not eligible for|ineligible for|"
+    r"not in a position to)"
+)
+_US = r"(?:us|united states|american)"
+_CLEARANCE_LEVEL = r"(?:top secret|secret|ts ?/ ?sci|ts-sci|ts|q|l)"
+_US_CLEARANCE = (
+    rf"(?:{_CLEARANCE_LEVEL}(?:[ -]level)?(?: security)? clearance|ts ?/ ?sci"
+    rf"|(?:{_US}|dod|doe|federal|national)(?: government)?(?: issued)? security clearance)"
+)
+_NOT_NEEDED = r"(?! (?:is )?(?:required|needed|necessary))"
+# Spec section 1: each kind of limit and the sentences that state it.
+_LIMITS = {
+    "refusal": re.compile(
+        rf"\b{_REFUSING}\b[^.]{{0,100}}?\bsponsor(?:s|ed|ing|ship)?\b"
+        rf"|\bno\b(?: [\w-]+){{0,4}} sponsorship\b{_NOT_NEEDED}"
+        rf"|\bsponsorships?\b(?: [\w-]+){{0,3}}(?: is| are| will be|:) (?:not|unavailable|none|no)\b{_NOT_NEEDED}"
+        r"|\bsponsorship\b[^.]{0,80}\b(?:will not|cannot|won't|can't) be considered\b"
+        r"|^(?=.*\b(?:must|required|requires)\b)(?=.*\bauthori[sz](?:ed|ation) to work\b)"
+        r"(?=.*\b(?:now and in the future|now and at any time in the future|indefinitely)\b)"
+        r"|\b(?:must|required|requires|only|need to|needs to|eligible|authori[sz]ed|authori[sz]ation)\b[^.]{0,120}"
+        r"\bwithout\b[^.]{0,60}\bsponsorship\b"
+    ),
+    "citizenship": re.compile(
+        r"\b(?:must|shall|required to|need to|needs to|mandates? that\b[^.]{0,60}?|requires? [^.]{0,40}? to) "
+        rf"(?:be|hold|have|possess|maintain|qualify as) (?:an? |\(\w+\) |active |current )*{_US} "
+        r"(?:citizen|citizenship|national|person)s?\b"
+        rf"|\b{_US} (?:citizenship|citizens?|persons?)(?: status)?,? (?:is |are |as )?"
+        r"(?:required|mandatory|essential|only)\b(?!:? (?:no|n/a|none)\b)"
+        r"|\b(?:position|role|job|opportunity|candidates?|applicants?|work|employment|eligibility)\b[^.]{0,40}"
+        rf"\b(?:requires?|required|requirements? includes?)\b[^.]{{0,30}}\b{_US} citizenship\b"
+        rf"|\b(?:only|restricted to)\b[^.]{{0,40}}\b{_US} (?:citizens|persons)\b"
+        r"|\b(?:green card|permanent resident)s?(?: holders?)? only\b"
+    ),
+    "clearance": re.compile(
+        rf"{_US_CLEARANCE}(?: \w+){{0,3}} (?:is |are )?(?:required|mandatory)\b"
+        r"|\b(?:requires?|required|must (?:have|hold|possess|maintain|obtain|currently hold|be able to obtain|"
+        rf"be eligible to obtain))\b[^.]{{0,40}}{_US_CLEARANCE}"
+        rf"|\bclearance(?: requirement| required| level)?: (?:active |current )?{_CLEARANCE_LEVEL}\b"
+    ),
+}
+# Spec 2.3: a hedged or conditional sentence states no limit.
+_HEDGED = re.compile(
+    r"\b(?:may|might|could|prefer|preferred|preference|plus|nice to have|desired|desirable|beneficial|ideally|bonus|"
+    r"advantage|optional|not necessary|not required|some|certain|most|many|every|except|unless|exception|priority|"
+    r"guaranteed?|if (?:required|needed|applicable)|where (?:required|applicable)|as needed|"
+    r"remote (?:roles|positions|jobs))\b"
+    r"|\bas required[.;]?$|:\s*(?:no|n/a|none)?\.?$"
+)
+_IF = re.compile(r"\bif\b")
+# Spec 2.4: "sponsor" in another sense, unless the sentence is about visas.
+_OTHER_SPONSORING = re.compile(
+    r"\b(?:clearances?|export|licen[cs]es?|benefits?|401 ?k|insurance|health|retirement|event|tuition)\b"
+)
+_IMMIGRATION = re.compile(
+    r"\b(?:visas?|immigration|h-?1-?b|work authori[sz]ation|work permit|green card|non-?immigrant)\b"
+)
+# Spec 2.5: citizenship beside other statuses, or as the condition of a clearance or an export license.
+_CITIZENSHIP_LOOSENED = re.compile(
+    r"\b(?:authori[sz]ed to work|eligible to work|work authori[sz]ation|employment authori[sz]ation|visas?|ead|"
+    r"h-?1-?b|opt|tn)\b"
+    r"|\bexport licen[cs]e|\bclearances? requires?\b|\bto be considered for an? [^.]{0,30}clearance"
+)
+# Spec 2.5: anywhere in the text, an export authorization that opens the job to other applicants.
+_EXPORT_AUTHORIZATION = re.compile(
+    r"\bobtain (?:the |any )?(?:required |necessary )?(?:export )?(?:control )?(?:authori[sz]ations?|licen[cs]es?)\b"
+)
+# Spec 3: a sentence that offers or accepts sponsorship, with no negation and no clearance in it.
+_OFFERS = re.compile(
+    r"\bwe (?:do |will |can |are able to |are happy to |are willing to |are open to )?"
+    r"(?:provide |offer |consider |support )?(?:visa |h-?1-?b |immigration )*sponsor(?:s|ship)?\b"
+    r"|\bsponsorship (?:is |will be |may be )?(?:available|provided|offered|supported|considered|possible)\b"
+    r"|\b(?:h-?1-?b|visa) transfers?\b|\bopen to (?:visa )?(?:transfer|sponsor)|\bsponsorship: (?:yes|available)\b"
+    r"|\b(?:may |will |can )?(?:offer|provide)s? (?:work |visa |h-?1-?b |immigration )+sponsorship\b"
+)
+_NEGATED = re.compile(rf"\b{_REFUSING}\b|\bno\b|\bnot\b|n't\b|\bclearances?\b")
+_US_DOTTED = re.compile(r"\bu\.?\s?s\.?(?:\s?a\.?)?(?=[\s,;:)(/-]|$)")
+_SENTENCE = re.compile(r"[^.!?;\n•●▪]+[.!?;]?")
+
 
 @dataclass(frozen=True)
 class Pretag:
@@ -256,6 +338,35 @@ def _title_suggestions(title: str, vocab: Vocabulary) -> set[str]:
     return found
 
 
+def _sentences(text: str) -> list[str]:
+    """Spec 2.1: lower case, "U.S." as "us", no Markdown marks, one entry per sentence or bullet."""
+    text = _US_DOTTED.sub("us ", text.replace("’", "'").casefold())
+    text = re.sub(r"\b(?:i\.e|e\.g|etc)\.", lambda m: m.group().replace(".", ""), text)
+    text = re.sub(r"[*_#\\`]+", " ", text.replace("citizenship and immigration services", "uscis"))
+    return [s for s in (" ".join(m.group().split()) for m in _SENTENCE.finditer(text)) if s]
+
+
+def _work_authorization(description: str) -> set[str]:
+    """The kinds of limit the posting states plainly (spec section 1); none when any sentence offers sponsorship."""
+    sentences = _sentences(description)
+    if any(_OFFERS.search(s) and not _NEGATED.search(s) for s in sentences):
+        return set()
+    export_authorization = any(_EXPORT_AUTHORIZATION.search(s) for s in sentences)
+    kinds = set()
+    for sentence in sentences:
+        if sentence.endswith("?") or _HEDGED.search(sentence):
+            continue
+        for kind, pattern in _LIMITS.items():
+            if kind == "refusal":
+                vetoed = _OTHER_SPONSORING.search(sentence) and not _IMMIGRATION.search(sentence)
+            else:
+                loosened = export_authorization or _CITIZENSHIP_LOOSENED.search(sentence)
+                vetoed = _IF.search(sentence) or (kind == "citizenship" and loosened)
+            if not vetoed and pattern.search(sentence):
+                kinds.add(kind)
+    return kinds
+
+
 def pretag(job: Job, vocab: Vocabulary) -> Pretag:
     tags: set[str] = set()
     confident: set[str] = set()
@@ -287,6 +398,9 @@ def pretag(job: Job, vocab: Vocabulary) -> Pretag:
     if level:
         tags.add(f"seniority.{level}")
         confident.add("seniority")
+    if _work_authorization(job.description):
+        tags.add("sponsorship.no_sponsorship")
+        confident.add("sponsorship")
 
     tags |= _title_suggestions(job.title, vocab)
     canonical = []
