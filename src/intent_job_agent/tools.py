@@ -692,10 +692,11 @@ class Toolbox:
 
     @_tool("prepare")
     def discover_jobs(self, sources: list[str] | None = None, enrich: bool = True, wait: bool = False) -> dict:
-        """Search for jobs the ApplyPilot way (JobSpy, Workday, smartextract; then fill in full text).
+        """Search for jobs the ApplyPilot way (JobSpy, Workday, smartextract, the Simplify new-grad list; then fill in
+        full text).
 
         Runs in the background unless `wait`; check progress and import results with discovery_status.
-        `sources` defaults to all of jobspy, workday and smartextract (the last only with an LLM key).
+        `sources` defaults to all of jobspy, workday, smartextract (only with an LLM key) and simplify_newgrad.
         """
         if self._discovery and self._discovery["status"] == "running":
             raise InvariantError("A discovery run is already in progress; check discovery_status")
@@ -708,7 +709,9 @@ class Toolbox:
 
         def work():
             try:
-                run["sources"] = applypilot_bridge.run_sources(self.data_dir, self.settings, sources, enrich)
+                run["sources"] = applypilot_bridge.run_sources(
+                    self.data_dir, self.settings, sources, enrich, self.http_client
+                )
                 run["status"] = "done"
             except Exception as error:
                 run["error"] = f"{type(error).__name__}: {error}"

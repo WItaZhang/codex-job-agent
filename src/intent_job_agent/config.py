@@ -53,6 +53,21 @@ class RegistryScan(_Section):
     samples: int = Field(default=3, ge=0)
 
 
+class SimplifyNewGrad(_Section):
+    """The SimplifyJobs New-Grad list (specs/newgrad-alerts.md §1)."""
+
+    enabled: bool = True
+    url: str = "https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json"
+    max_age_days: int = Field(default=7, gt=0)
+
+
+class LinkedInAlerts(_Section):
+    """LinkedIn job alert emails the host reads from Gmail (specs/newgrad-alerts.md §2)."""
+
+    enabled: bool = True
+    gmail_query: str = "from:jobalerts-noreply@linkedin.com newer_than:2d"
+
+
 class Discovery(_Section):
     timeout_seconds: float
     boards_file: str
@@ -65,6 +80,8 @@ class Discovery(_Section):
     avature: AvatureDiscovery
     smartrecruiters: SmartRecruitersDiscovery = SmartRecruitersDiscovery()
     registry_scan: RegistryScan = RegistryScan()
+    simplify_newgrad: SimplifyNewGrad = SimplifyNewGrad()
+    linkedin_alerts: LinkedInAlerts = LinkedInAlerts()
 
 
 class Tagging(_Section):

@@ -299,7 +299,7 @@ class Job(Record):
     id: str
     source: Literal[
         "manual", "greenhouse", "lever", "ashby", "smartrecruiters", "workable", "avature", "jobspy", "workday",
-        "smartextract",
+        "smartextract", "simplify_newgrad", "linkedin_alert",
     ] = "manual"  # fmt: skip
     board: str = ""
     title: str = ""

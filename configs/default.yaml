@@ -34,6 +34,13 @@ discovery:
     rescan_days: 30               # 扫成功的看板几天内不重扫
     error_retry_days: 7           # 扫失败的看板几天后重试
     samples: 3                    # 候选文件里每个看板列几条命中岗位的标题
+  simplify_newgrad:               # SimplifyJobs 的 New-Grad 列表，discover_jobs 的一个来源（specs/newgrad-alerts.md §1）
+    enabled: true
+    url: https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json
+    max_age_days: 7               # 只取最近几天发布的
+  linkedin_alerts:                # LinkedIn 职位提醒邮件，/fetch-jobs 用宿主的 Gmail 读（specs/newgrad-alerts.md §2）
+    enabled: true
+    gmail_query: "from:jobalerts-noreply@linkedin.com newer_than:2d"   # 宿主搜邮件用的条件
 tagging:
   daily_budget: 2000              # 每天最多给多少个岗位打完整标签（漏斗第 5 层）
   backfill_dimensions: [degree_requirement]   # 新增维度后，已打标签岗位要回填的维度（spec §10 第 28 条）
