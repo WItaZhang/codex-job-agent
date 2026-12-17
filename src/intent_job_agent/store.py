@@ -337,6 +337,18 @@ class Store:
         ).fetchone()
         return row is not None and job.id in json.loads(row["job_ids"])
 
+    def dropped_from_board(self, job: Job) -> bool:
+        """The board's latest successful fetch no longer lists the job, though an earlier one did
+        (specs/apply-liveness.md section 2)."""
+        rows = self.db.execute(
+            "SELECT job_ids FROM board_snapshots WHERE source = ? AND board = ? ORDER BY seq DESC",
+            (job.source, job.board),
+        )
+        latest = next(rows, None)
+        if latest is None or job.id in json.loads(latest["job_ids"]):
+            return False
+        return any(job.id in json.loads(row["job_ids"]) for row in rows)
+
     def save_selection(self, day: str, items: list[tuple[str, str]]) -> None:
         with self._tx():
             if self.db.execute("SELECT 1 FROM selections WHERE day = ?", (day,)).fetchone():

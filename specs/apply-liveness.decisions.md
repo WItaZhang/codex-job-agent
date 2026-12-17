@@ -31,3 +31,7 @@ Workday 岗位页是脚本渲染的，下架的岗位页面也回 200（2026-12-
 ## 7（2026-12-17）：LinkedIn、Indeed 不请求
 
 按用户的要求（账号和风控风险），主机是 LinkedIn、Indeed 及其子域的链接不请求，只在 `application_url` 指向雇主网站时查雇主网站。2026-12-17 的数据里，最近 40 个已下架岗位有 32 个是没有 `application_url` 的 LinkedIn 岗位，这一检查对它们判不了。
+
+## 8（2026-12-17）：上线前的真实只读验证
+
+在数据库副本上跑检查（请求间隔 2 秒）：最近 40 个 `expired` 岗位判下架 2 个（Greenhouse `?error=true`、Talent.com 404），32 个是 LinkedIn 不请求，3 个链接是相对地址（SimplyHired `/out?...`、Talent.com `/redirect?...`）判不了，2 个 Workday 回 403。最近 40 个已投岗位判下架 1 个（Intel Workday 404；用 Workday 搜索接口按需求编号查，这个编号 0 条，同一租户开着的编号 1 条，确认已关），判开着 1 个，其余判不了。召回的下界低，主要因为已下架岗位大多是没有雇主链接的 LinkedIn 岗位（决定 7）。

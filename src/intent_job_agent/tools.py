@@ -39,6 +39,7 @@ from . import (
     duplicates,
     funnel,
     gmail_setup,
+    liveness,
     notify,
     open_answer_pairs,
     open_answers,
@@ -353,6 +354,7 @@ class Toolbox:
         self._boards: dict | None = None  # the current or last fetch_boards run
         self._apply_run: dict | None = None  # the current or last apply step
         self.apply_runner = None  # None: Chrome + Claude Code (apply_bridge.ChromeRunner); tests pass a fake
+        self.liveness_check = None  # None: liveness.Checker over HTTP, one per apply step; tests pass a fake
         self.letter_renderer = None  # None: headless Chrome (apply_bridge.render_letter_pdf)
         self.tailor_programs = None  # None: tectonic + poppler (resume_tailor.render.Programs); tests pass a fake
         self.tailor_runner = None  # None: the evaluator CLI as a subprocess; tests pass a fake
@@ -1838,6 +1840,9 @@ class Toolbox:
         runner = self.apply_runner or apply_bridge.ChromeRunner(
             self.data_dir, self._browser_settings(), applicant.profile, applicant.apply_agent_read
         )
+        check = self.liveness_check or liveness.Checker(
+            self.settings.apply.liveness, execution_mode=self.settings.execution_mode
+        )
         data["phases"][phase] = "running"
         data.pop("interrupted", None)  # the user has moved on from the cut-short step (review #9)
         owner = self._owner()
@@ -1898,7 +1903,9 @@ class Toolbox:
                     item["state"], item["started"] = "running", time.time()
                     writer.activity_job(self._owner(), item["job_id"], item["mode"], item["via"])  # before the site
                     attempt = {"batch_id": batch_id, "phase": phase, "mode": item["mode"], "via": item["via"]}
-                    if item["via"] == "form_fill":
+                    if (gone := self._closed(check, writer, item["job_id"])) is not None:
+                        outcome, note = gone, self._note(gone)
+                    elif item["via"] == "form_fill":
                         outcome = self._fill_one(entries[item["job_id"]], ctx)
                         note = apply_fill.note(outcome.reason, outcome.conclusion, ctx.run_id, outcome.notes)
                         attempt["run_id"] = ctx.run_id
@@ -2045,6 +2052,19 @@ class Toolbox:
         tab = {**outcome.tab, "url": redactor.mask(outcome.tab.get("url") or "")} if outcome.tab else None
         chrome = [redactor.mask(line) for line in outcome.chrome]
         return dataclasses.replace(outcome, reason=code, notes=notes, tab=tab, chrome=chrome)  # a held tab's kept
+
+    @staticmethod
+    def _closed(check, store: Store, job_id: str) -> apply_bridge.ApplyOutcome | None:
+        """The result of a job found closed before its browser opens (specs/apply-liveness.md): the same as the
+        agent reporting RESULT:EXPIRED. None when it is open or cannot be told, including when the check fails."""
+        try:
+            verdict = check(store.job(job_id), store)
+        except Exception:  # noqa: BLE001 - fail open: the job runs as before
+            return None
+        if verdict.state != "closed":
+            return None
+        why = f"开投前检查：{apply_fill.LABELS['expired']}（{verdict.evidence}），没有打开浏览器"
+        return apply_bridge.ApplyOutcome("failed", "expired", [why])
 
     @staticmethod
     def _note(outcome: apply_bridge.ApplyOutcome) -> str | None:

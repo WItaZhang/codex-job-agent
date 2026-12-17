@@ -2,9 +2,11 @@
 
 from pathlib import Path
 
+import httpx
 import pytest
 import yaml
 
+from intent_job_agent import liveness
 from intent_job_agent.config import Settings
 from intent_job_agent.domain import IntentModel, Job, Label, Vocabulary
 from intent_job_agent.engine import Engine, LabelInput
@@ -16,6 +18,17 @@ FIXTURES = yaml.safe_load((ROOT / "tests/fixtures/scenarios.yaml").read_text(enc
 assert FIXTURES["synthetic"] is True
 
 BASE_INTENT = FIXTURES["base_intent"]
+
+
+@pytest.fixture(autouse=True)
+def offline_liveness(monkeypatch):
+    """No apply step in a test checks a real site before it starts a job: every check fails to connect, so it says
+    nothing and the job runs as before (specs/apply-liveness.md). Tests of the check pass their own client."""
+
+    def refuse(request):
+        raise httpx.ConnectError("tests are offline", request=request)
+
+    monkeypatch.setattr(liveness, "new_client", lambda settings: httpx.Client(transport=httpx.MockTransport(refuse)))
 
 
 @pytest.fixture(autouse=True)

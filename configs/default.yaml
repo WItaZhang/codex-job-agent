@@ -177,6 +177,27 @@ apply:                            # 投递（spec 4.10）
     timeout_seconds: 600          # 每次最多等你多久；到时限关掉标签页、留在清单上，算一次没解决的门槛
     poll_seconds: 5               # 多久看一次你的回答、标签页有没有被关掉、页面是不是写着已经交上
     max_waits: 3                  # 一次重跑里同一个岗位最多等你几次；再遇到门槛按到时限算
+  liveness:                       # 开浏览器前先看岗位还在不在（specs/apply-liveness.md）；判不了的照常投
+    enabled: true
+    timeout_seconds: 10           # 单次请求最长多久
+    request_delay_seconds: 2      # 两次请求之间至少隔多久
+    max_body_bytes: 2000000       # 页面最多读多少字节来找下面的短语
+    user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+    skip_hosts:                   # 从不请求的网站（含子域）：只在 application_url 指向雇主网站时查雇主网站
+      - linkedin.com
+      - indeed.com
+    closed_statuses: [404, 410]   # 最终状态码是这些就算已下架
+    closed_query_keys: [error]    # 重定向后的地址带这些查询参数就算已下架（Greenhouse 跳到 ?error=true）
+    closed_phrases:               # 页面可见文字（不含脚本）里出现这些就算已下架，不分大小写
+      - no longer accepting applications
+      - this position has been filled
+      - job is no longer available
+      - position is no longer available
+      - posting is no longer available
+      - this job has expired
+      - job posting has expired
+      - this job is closed
+      - job you are looking for is no longer
 form_fill:                        # 填表模块（specs/form-fill.md；切片计划见 specs/form-fill.plan.md、form-fill.slice2a.plan.md）。模型和超时沿用 apply.*
   verification_code_max_age_seconds: 300 # 邮箱码交接时效；网站仍可能更早使其失效
   dir: form-fill                  # 运行目录，位于 storage.data_dir 下：runs/<运行编号>/<岗位 id>/ 和 feasibility.md

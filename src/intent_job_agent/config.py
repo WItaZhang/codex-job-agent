@@ -134,6 +134,36 @@ class ApplyGateWait(_Section):
     max_waits: int = Field(gt=0)  # waits for one job in one re-run; one more gate counts as not cleared in time
 
 
+class ApplyLiveness(_Section):
+    """The check before an apply step opens a browser for a job (specs/apply-liveness.md). The defaults repeat
+    configs/default.yaml for workspaces whose settings.yaml predates this section."""
+
+    enabled: bool = True
+    timeout_seconds: float = Field(default=10, gt=0)
+    request_delay_seconds: float = Field(default=2, ge=0)
+    max_body_bytes: int = Field(default=2_000_000, gt=0)
+    user_agent: str = (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/130.0.0.0 Safari/537.36"
+    )
+    skip_hosts: list[str] = Field(default_factory=lambda: ["linkedin.com", "indeed.com"])
+    closed_statuses: list[int] = Field(default_factory=lambda: [404, 410])
+    closed_query_keys: list[str] = Field(default_factory=lambda: ["error"])
+    closed_phrases: list[str] = Field(
+        default_factory=lambda: [
+            "no longer accepting applications",
+            "this position has been filled",
+            "job is no longer available",
+            "position is no longer available",
+            "posting is no longer available",
+            "this job has expired",
+            "job posting has expired",
+            "this job is closed",
+            "job you are looking for is no longer",
+        ]
+    )
+
+
 class Apply(_Section):
     browser_executable: str | None = None
     browser_headless: bool = False
@@ -160,6 +190,7 @@ class Apply(_Section):
     notify: bool  # a macOS notification when a step ends and jobs wait for the user (spec 4.10 item 10)
     watchdog: ApplyWatchdog
     gate_wait: ApplyGateWait
+    liveness: ApplyLiveness = Field(default_factory=ApplyLiveness)
 
 
 class FormFill(_Section):
