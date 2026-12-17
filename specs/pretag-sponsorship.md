@@ -1,6 +1,6 @@
 # 预打标签：从正文读签证与身份限制
 
-2026-12-17 协调者提出（总决定编号合并时分配）：完整打标签（Haiku 子 agent）之前，`pretag.py` 只从结构化字段和职称读地点、工作方式、雇佣类型、级别，不读正文里的签证与身份限制。当日已打标签的 16782 条里有 1473 条（9%）最后被标成 `sponsorship.no_sponsorship` 或 `sponsorship.no_f1_opt`；意图把这类标签设成 exclude 时，这些岗位每条都先花一次完整打标签才被排除。本规格让预打标签从正文读出明确的拒绝担保、仅限公民或同等身份、必须有美国安全许可三类限制，标成 `sponsorship.no_sponsorship` 并算有把握，交给 spec §10 第 32 条的硬约束预筛。
+2026-12-17 协调者提出（总决定编号合并时分配）：完整打标签（Haiku 子 agent）之前，`pretag.py` 只从结构化字段和职称读地点、工作方式、雇佣类型、级别，不读正文里的签证与身份限制。已打标签的岗位里有相当一部分最后被标成 `sponsorship.no_sponsorship` 或更细的不担保类 key；意图把这类标签设成 exclude 时，这些岗位每条都先花一次完整打标签才被排除。本规格让预打标签从正文读出明确的拒绝担保、仅限公民或同等身份、必须有美国安全许可三类限制，标成 `sponsorship.no_sponsorship` 并算有把握，交给 spec §10 第 32 条的硬约束预筛。
 
 本规格是 spec §10 第 31 条的补充，只加 sponsorship 这一个维度的读法；地点、工作方式、雇佣类型、级别的读法不变，不新增维度，不改完整打标签的规则。
 
@@ -14,7 +14,7 @@
 | 仅限公民或同等身份 | 必须是美国公民、美国人（US person：公民、永久居民、难民、庇护）或绿卡持有人 | "must be a U.S. citizen"、"U.S. citizenship is required"、"this role requires U.S. citizenship"、"must be a U.S. person"、"applicant must be a (i) U.S. citizen or national, (ii) …"、"only U.S. persons … are eligible"、"restricted to U.S. citizens or lawful permanent residents"、"green card holders only" |
 | 必须有美国安全许可 | 必须持有或能取得美国政府安全许可（Secret、Top Secret、TS/SCI、DOE Q/L，或写明 US/DoD/DOE/federal/national 的 security clearance） | "secret clearance is required"、"requires an active TS/SCI with polygraph"、"must possess an active Secret clearance"、"must be able to obtain and maintain a DoD Secret clearance"、"Clearance: TS/SCI" |
 
-只读拒绝担保也打 `no_sponsorship`（完整打标签规则："no sponsorship or requires existing work authorization"）。后两类同样打 `no_sponsorship`：公民、US person、安全许可都要求应聘者已有身份，等于不担保。比 `no_sponsorship` 更细的 key（如用户词表里的 `no_f1_opt`）不由预打标签读出。
+只读拒绝担保也打 `no_sponsorship`（完整打标签规则："no sponsorship or requires existing work authorization"）。后两类同样打 `no_sponsorship`：公民、US person、安全许可都要求应聘者已有身份，等于不担保。比 `no_sponsorship` 更细的 key（用户在自己词表里按身份细分的 key）不由预打标签读出。
 
 ## 2. 句子级的读法
 

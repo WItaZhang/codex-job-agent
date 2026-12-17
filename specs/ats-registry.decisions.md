@@ -10,7 +10,7 @@ career-ops 的实现和 2026-12-17 实际请求（huggingface）都显示 `widge
 
 ## 3（2026-12-17）：只扫美国接口地址，EU 区的 Greenhouse / Lever 看板跳过
 
-登记表里 433 个 Greenhouse、75 个 Lever 看板标了 `region: eu`，它们在 `boards-api.eu.greenhouse.io` / `api.eu.lever.co` 上。本项目的抓取函数只请求美国地址，用户找的也是美国岗位；为这 500 个看板加两套地址不值得。跳过并在报告里计数。
+登记表里 433 个 Greenhouse、75 个 Lever 看板标了 `region: eu`，它们在 `boards-api.eu.greenhouse.io` / `api.eu.lever.co` 上。本项目的抓取函数只请求美国地址，扫描默认也面向美国岗位；为这 500 个看板加两套地址不值得。跳过并在报告里计数。
 
 ## 4（2026-12-17）：地点判断宁宽勿漏
 
@@ -18,7 +18,7 @@ career-ops 的实现和 2026-12-17 实际请求（huggingface）都显示 `widge
 
 ## 5（2026-12-17）：过滤词默认取 boards.yaml 的并集，不写进代码
 
-过滤词是个人偏好，代码和 `configs/default.yaml` 里只能有通用默认值。用户已经在 `boards.yaml` 里为各看板写了 `title_include`，取并集就是她现在认可的范围，不用另配；`--title-include` 可以覆盖。两处都没有时报错：不过滤的命中数只反映看板大小，排序没有意义。
+过滤词是个人偏好，代码和 `configs/default.yaml` 里只能有通用默认值。用户已经在 `boards.yaml` 里为各看板写了 `title_include`，取并集就是用户现在认可的范围，不用另配；`--title-include` 可以覆盖。两处都没有时报错：不过滤的命中数只反映看板大小，排序没有意义。
 
 ## 6（2026-12-17）：进度用 sqlite，成功和失败分别设重扫间隔
 

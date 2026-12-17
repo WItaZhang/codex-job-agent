@@ -1,6 +1,6 @@
 # New-Grad 列表与 LinkedIn 职位提醒邮件
 
-2026-12-17 协调者按用户要求提出：用户找美国 new grad / early career 岗位。新增两个只给出岗位列表、一般不带 JD 的来源：SimplifyJobs 的 New-Grad 列表，和用户邮箱里的 LinkedIn 职位提醒邮件（JobSpy 抓 LinkedIn 会被限流，导入提醒邮件本身不访问 LinkedIn 网站）。两个来源的岗位都进 ApplyPilot 暂存库，和 JobSpy 的岗位走同一条路：`discover_jobs` 的补全原文（ApplyPilot 打开岗位页面）照常读它们的原文，`discovery_status` 同步进主库，成为未打标签的岗位。没有去雇主官方招聘系统补抓 JD 的步骤：补全原文没读到原文时，岗位只带列表里的字段（标题、公司、地点、链接和 §1 的 attributes）。
+2026-12-17 提出：面向美国 new grad / early career 岗位，新增两个只给出岗位列表、一般不带 JD 的来源：SimplifyJobs 的 New-Grad 列表，和使用者邮箱里的 LinkedIn 职位提醒邮件（JobSpy 抓 LinkedIn 会被限流，导入提醒邮件本身不访问 LinkedIn 网站）。两个来源的岗位都进 ApplyPilot 暂存库，和 JobSpy 的岗位走同一条路：`discover_jobs` 的补全原文（ApplyPilot 打开岗位页面）照常读它们的原文，`discovery_status` 同步进主库，成为未打标签的岗位。没有去雇主官方招聘系统补抓 JD 的步骤：补全原文没读到原文时，岗位只带列表里的字段（标题、公司、地点、链接和 §1 的 attributes）。
 
 只新增来源，不改意图、label、打分、投递。
 

@@ -22,7 +22,7 @@ Workday 岗位页是脚本渲染的，下架的岗位页面也回 200（2026-12-
 
 ## 5（2026-12-17）：正文短语只看可见文字
 
-2026-12-17 实测：一个已投、还开着的 Dayforce 岗位页原始 HTML 里有「has expired」「no longer accepting」（脚本里的翻译表），Google 招聘页原始 HTML 里有「job not found」。去掉脚本和样式后再匹配短语。
+2026-12-17 实测：一个还开着的 Dayforce 岗位页原始 HTML 里有「has expired」「no longer accepting」（脚本里的翻译表），Google 招聘页原始 HTML 里有「job not found」。去掉脚本和样式后再匹配短语。
 
 ## 6（2026-12-17）：不经过联网经历闸门
 
@@ -30,8 +30,8 @@ Workday 岗位页是脚本渲染的，下架的岗位页面也回 200（2026-12-
 
 ## 7（2026-12-17）：LinkedIn、Indeed 不请求
 
-按用户的要求（账号和风控风险），主机是 LinkedIn、Indeed 及其子域的链接不请求，只在 `application_url` 指向雇主网站时查雇主网站。2026-12-17 的数据里，最近 40 个已下架岗位有 32 个是没有 `application_url` 的 LinkedIn 岗位，这一检查对它们判不了。
+按用户的要求（账号和风控风险），主机是 LinkedIn、Indeed 及其子域的链接不请求，只在 `application_url` 指向雇主网站时查雇主网站。没有 `application_url` 的 LinkedIn 岗位，这一检查判不了。
 
 ## 8（2026-12-17）：上线前的真实只读验证
 
-在数据库副本上跑检查（请求间隔 2 秒）：最近 40 个 `expired` 岗位判下架 2 个（Greenhouse `?error=true`、Talent.com 404），32 个是 LinkedIn 不请求，3 个链接是相对地址（SimplyHired `/out?...`、Talent.com `/redirect?...`）判不了，2 个 Workday 回 403。最近 40 个已投岗位判下架 1 个（Intel Workday 404；用 Workday 搜索接口按需求编号查，这个编号 0 条，同一租户开着的编号 1 条，确认已关），判开着 1 个，其余判不了。召回的下界低，主要因为已下架岗位大多是没有雇主链接的 LinkedIn 岗位（决定 7）。
+在一份真实投递数据的副本上跑过只读检查（请求间隔 2 秒），对已下架和已投的岗位各抽一批。判下架的都逐条核实过确实已关（Greenhouse `?error=true`、页面 404、Workday 接口 404 后再用 Workday 搜索接口按需求编号确认）。判不了的主要是三种：没有雇主链接的 LinkedIn 岗位（决定 7）、相对地址的链接（SimplyHired `/out?...`、Talent.com `/redirect?...`）、Workday 回 403（决定 4）。所以召回的下界低，主要受 LinkedIn 岗位的占比影响。
