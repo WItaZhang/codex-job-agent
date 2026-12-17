@@ -39,6 +39,11 @@ def new_client(settings: ApplyLiveness) -> httpx.Client:
     )
 
 
+def pause(seconds: float) -> None:
+    """The wait between two requests (looked up at each call, so tests can make it instant)."""
+    time.sleep(seconds)
+
+
 def _host_in(host: str, domains) -> bool:
     return any(host == d or host.endswith("." + d) for d in domains)
 
@@ -106,12 +111,13 @@ class Checker:
         *,
         execution_mode: str = "legacy",
         client_factory: Callable[[], httpx.Client] | None = None,
-        sleep: Callable[[float], None] = time.sleep,
+        sleep: Callable[[float], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ):
         self.settings, self.execution_mode = settings, execution_mode
         self.client_factory = client_factory or (lambda: new_client(settings))
-        self.sleep, self.clock = sleep, clock
+        self.sleep = sleep or (lambda seconds: pause(seconds))
+        self.clock = clock
         self.boards: dict[tuple[str, str], set[str] | None] = {}  # None: the list could not be fetched
         self.last: float | None = None
 

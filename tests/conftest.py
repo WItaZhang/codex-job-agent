@@ -29,6 +29,7 @@ def offline_liveness(monkeypatch):
         raise httpx.ConnectError("tests are offline", request=request)
 
     monkeypatch.setattr(liveness, "new_client", lambda settings: httpx.Client(transport=httpx.MockTransport(refuse)))
+    monkeypatch.setattr(liveness, "pause", lambda seconds: None)  # no real wait between the refused requests
 
 
 @pytest.fixture(autouse=True)
