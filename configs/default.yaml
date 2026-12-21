@@ -1,8 +1,12 @@
 # 所有阈值和参数都在这里，代码中不写死。
 scoring:
   level_points: {strong_avoid: -2, avoid: -1, prefer: 1, strong_prefer: 2}
-  recommend_threshold: 1          # 推荐线 θ：未被排除且分数 ≥ θ 视为"推荐"
-  salary_below_floor_penalty: 2   # 岗位薪资低于下限时扣的分（软条件）
+  dimension_cap: 2                # 每个维度的条目分值相加后封顶在 ±这个数，再折算成 −1 到 +1
+  # 每个维度在总分里的权重，由你设置；占比 = 权重 ÷ 权重之和。没写的维度权重是 0：
+  # 那里的软等级不加减分，exclude / require 照常生效。
+  dimension_weights: {role: 30, specialty: 35, seniority: 20, location: 5, domain: 5, tech_stack: 5}
+  recommend_threshold: 0.225      # 推荐线 θ：未被排除且总分（−1 到 +1）≥ θ 视为"推荐"
+  salary_below_floor_penalty: 0.25  # 岗位薪资低于下限时从总分里扣的分（软条件）
   salary_compare: max             # 岗位给出薪资区间时，取哪个值与下限比较：max | min
 daily:
   recommended: 7
@@ -19,41 +23,67 @@ discovery:
   applypilot_dir: applypilot      # ApplyPilot 工作库与配置的目录，位于 storage.data_dir 下
   enrich_limit: 100               # 补全原文时每个站点最多处理多少个岗位（ApplyPilot 默认值）
   proxy_env: INTENT_AGENT_PROXY   # 代理所在的环境变量，格式 host:port 或 host:port:user:pass
-  show_browser_window: false      # smartextract 重读内容太少的页面时：false 用不开窗口的 Chromium（新无头模式）；true 照 ApplyPilot 原样开窗口，会抢焦点（决定 37）
-  avature:                        # Avature 招聘站点（spec §10 第 39–48 条）
+  show_browser_window: false      # smartextract 重读内容太少的页面时：false 用不开窗口的 Chromium（新无头模式）；true 照 ApplyPilot 原样开窗口，会抢焦点
+  avature:                        # Avature 招聘站点
     request_delay_seconds: 0.5    # 同一次抓取中两次请求之间的间隔
     max_pages: 300                # 每个站点最多读多少页列表，超过就算抓取失败
-  smartrecruiters:                # SmartRecruiters 看板（specs/ats-registry.md §1）
+  smartrecruiters:                # SmartRecruiters 看板
     request_delay_seconds: 0.5    # 列表不带原文，逐条读详情时两次请求之间的间隔
-  registry_scan:                  # 扫社区看板登记表、排出候选看板（specs/ats-registry.md §2）
+  registry_scan:                  # 扫社区看板登记表、排出候选看板
     state_file: registry_scan.sqlite                 # 进度，位于 storage.data_dir 下
     output_file: boards.candidates.registry.yaml     # 候选看板，位于 storage.data_dir 下
-    skip_files: []                                   # 除 boards_file 外，这些文件里的看板也不扫（不存在就忽略）
+    skip_files: [big_companies.yaml]                 # 除 boards_file 外，这些文件里的看板也不扫（不存在就忽略）
     request_delay_seconds: 1      # 两次请求之间至少等几秒
     max_requests: 300             # 一次运行最多发几个请求，剩下的留到下次
     rescan_days: 30               # 扫成功的看板几天内不重扫
     error_retry_days: 7           # 扫失败的看板几天后重试
     samples: 3                    # 候选文件里每个看板列几条命中岗位的标题
-  simplify_newgrad:               # SimplifyJobs 的 New-Grad 列表，discover_jobs 的一个来源（specs/newgrad-alerts.md §1）
+  career_sites:                   # 大公司官网
+    request_delay_seconds: 2      # 同一站点两次请求之间至少间隔多少秒（LinkedIn、Microsoft 至少 6 秒）
+    max_pages: 5                  # 每个搜索词最多读几页（按最新排序，每天只需要前几页）
+  linkedin_detail:                # JobSpy 读 LinkedIn 岗位页
+    delay_seconds: 6              # 两次详情请求之间至少等几秒
+    jitter_seconds: 3             # 再随机多等 0 到几秒
+  jd_backfill:                    # JD 待补的岗位去雇主官方招聘系统补
+    boards_file: jd_boards.yaml   # 公司到看板的对应，位于 storage.data_dir 下（可选）
+    max_age_days: 14              # 只补最近几天发现的岗位
+    found_retry_days: 30          # 猜到有岗位的看板后，最多几天重新查找
+    miss_retry_days: 30           # 没找到看板的公司，几天内不再猜
+    request_delay_seconds: 1      # 两次请求之间至少等几秒
+    max_requests: 200             # 一次运行最多发几个请求，剩下的留到下次
+  jd_coverage:                    # 每天按来源汇报 JD 数
+    history_days: 7               # 和近几天比
+    min_new: 5                    # 当天或那天新岗位少于几条时不警告、不进基线
+    drop_ratio: 0.5               # 来源自带 JD 比例低于近几天中位数的几倍时警告
+  simplify_newgrad:               # SimplifyJobs 的 New-Grad 列表，discover_jobs 的一个来源
     enabled: true
     url: https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json
     max_age_days: 7               # 只取最近几天发布的
-  linkedin_alerts:                # LinkedIn 职位提醒邮件，/fetch-jobs 用宿主的 Gmail 读（specs/newgrad-alerts.md §2）
+  linkedin_alerts:                # LinkedIn 职位提醒邮件，/fetch-jobs 用宿主的 Gmail 读
     enabled: true
     gmail_query: "from:jobalerts-noreply@linkedin.com newer_than:2d"   # 宿主搜邮件用的条件
+big_companies:                    # 大公司专线，和 /fetch-jobs 完全独立
+  config_file: big_companies.yaml # 来源配置，位于 storage.data_dir 下
+  db_path: data/local/big_companies.sqlite   # 独立的数据库，不写主库
+  html: data/local/apply/big-companies.html  # 独立的榜单
+  judge_daily: 30                 # Haiku 精排每天最多几条（取粗筛分最高的）
+  judge_batch: 10                 # 每次调用精排几条
+  judge_chars: 3000               # 每条岗位给模型的原文最多多少字
+  model: haiku                    # 精排用的模型（claude -p --model）
+  stale_days: 14                  # 多少天没再看到就不上榜
 tagging:
   daily_budget: 2000              # 每天最多给多少个岗位打完整标签（漏斗第 5 层）
-  backfill_dimensions: [degree_requirement]   # 新增维度后，已打标签岗位要回填的维度（spec §10 第 28 条）
+  backfill_dimensions: [degree_requirement]   # 新增维度后，已打标签岗位要回填的维度
 hard_review:
   every_days: 7
-apply_list:                       # 投递清单（spec 4.9）
+apply_list:                       # 投递清单
   agreement_window_days: 7        # 一致率看最近几个标注日（打过 label 的推荐日）
   shown: 20                       # 对话里先列出几个；文件里是全部
   dir: apply                      # 清单文件所在的目录，位于 storage.data_dir 下
-duplicates:                       # 同一个岗位的几条（spec 4.9 第 6 条；投递清单和每日推荐都用）
-  shingle_words: 5                # 正文切成连续几个词的片段（spec §10 第 71 条）
+duplicates:                       # 同一个岗位的几条，投递清单和每日推荐共用
+  shingle_words: 5                # 正文切成连续几个词的片段
   overlap: 0.9                    # 较短一份的片段至少有多少出现在较长一份里，才算正文基本一样
-apply:                            # 投递（spec 4.10）
+apply:                            # 投递
   browser_executable: null         # null: system Google Chrome; explicit binary still must prove identity
   browser_headless: false
   browser_lock_seconds: 5
@@ -61,7 +91,7 @@ apply:                            # 投递（spec 4.10）
   applicant_dir: applicant        # 投递资料目录（applicant.yaml、profile.json、简历），位于 storage.data_dir 下
   batch_size: 30                  # 一批最多多少个岗位
   review_first: 0                 # 默认自主提交；非零仅用于显式只填不提交抽查
-  model: claude-opus-5-5          # 投递用的 Claude Code 模型，填表模块也用它（spec 4.10 第 9 条；写完整的模型名）
+  model: claude-opus-5-5          # 投递用的 Claude Code 模型，填表模块也用它，写完整的模型名
   job_timeout_seconds: 900        # 单个岗位最长时间
   letters_dir: apply/letters      # 求职信（.txt 和 .pdf），位于 storage.data_dir 下
   logs_dir: apply/logs            # 投递过程的完整记录，位于 storage.data_dir 下
@@ -123,7 +153,7 @@ apply:                            # 投递（spec 4.10）
     - https://vault.bitwarden.com
     - https://my.1password.com
     - https://www.lastpass.com
-    - https://api.capsolver.com     # 破解验证码的服务：系统永远不破解（spec §10 第 98 条），多一层保险
+    - https://api.capsolver.com     # 破解验证码的服务：系统永远不破解，多一层保险
     - https://2captcha.com
     - https://api.2captcha.com
     - https://api.anti-captcha.com
@@ -133,7 +163,7 @@ apply:                            # 投递（spec 4.10）
   permission_mode: default        # 不跳过权限检查（ApplyPilot 用 bypassPermissions）；只放行下面的白名单
   allowed_tools:                  # 预先放行的工具，其余一律自动拒绝
     - mcp__playwright             # Playwright MCP 的浏览器工具
-    - mcp__gmail__search_emails   # 找验证码（填表 agent 也能用，spec §10 第 105 条）
+    - mcp__gmail__search_emails   # 找验证码（填表 agent 也能用）
     - mcp__gmail__read_email
     - mcp__gmail__send_email      # 只接受邮件投递的岗位
   disallowed_tools:               # ApplyPilot 关掉的 Gmail 工具（多一层保险）
@@ -152,7 +182,7 @@ apply:                            # 投递（spec 4.10）
     - mcp__gmail__list_filters
     - mcp__gmail__get_filter
     - mcp__gmail__delete_filter
-  chrome_profile_strip:           # legacy解析兼容；R1b不再复制资料，此列表不参与启动
+  chrome_profile_strip:           # 兼容旧配置。启动浏览器时不复制资料，也不使用此列表
     - Login Data
     - Login Data-journal
     - Login Data For Account
@@ -161,7 +191,7 @@ apply:                            # 投递（spec 4.10）
     - Web Data-journal
     - Account Web Data
     - Account Web Data-journal
-  done:                           # 完成标准（spec §9），apply_stats 按周对照
+  done:                           # 完成标准，apply_stats 按周对照
     weekly_target: 200            # 每周至少成功提交多少份
     success_rate: 0.8             # 成功提交 ÷（成功提交 + 没交出去的）至少多少
     allowed:                      # 允许的失败类别（结果码到类别的对照表在 apply_fill.py）
@@ -173,18 +203,18 @@ apply:                            # 投递（spec 4.10）
       - no_ai                     # 筛选题要本人作答、不许用 AI
       - expired                   # 岗位已下架
       - timeout                   # 网络超时
-  notify: true                    # 一步做完、有岗位等你处理或填好等你检查时，发一条 Mac 系统通知（spec 4.10 第 10 条）
-  watchdog:                       # 一步一定能结束（spec 4.10 第 11 条，§10 第 107、108、114 条）
+  notify: true                    # 一步做完、有岗位等你处理或填好等你检查时，发一条 Mac 系统通知
+  watchdog:                       # 一步一定能结束
     stall_seconds: 300            # agent 多久没有任何输出就算卡住（stalled）：结束它和它启动的进程，接着做下一个
     drain_seconds: 10             # agent 退出后，最多再等多久读完它剩下的输出
     read_seconds: 120             # 代码读一次标签页（读回、接着做前读一眼）最长多久
     interval_seconds: 3           # agent 运行时多久看一次它的进程和投递用的 Chrome
     down_after: 3                 # 连续几次看不到投递用的 Chrome 才算它连不上（一次慢回答不算）
-  gate_wait:                      # 在场重跑等你处理的清单时，每个门槛怎么等你（spec 4.10 第 10 条，§10 第 119、121 条，决定 36）
+  gate_wait:                      # 在场重跑等你处理的清单时，每个门槛怎么等你
     timeout_seconds: 600          # 每次最多等你多久；到时限关掉标签页、留在清单上，算一次没解决的门槛
     poll_seconds: 5               # 多久看一次你的回答、标签页有没有被关掉、页面是不是写着已经交上
     max_waits: 3                  # 一次重跑里同一个岗位最多等你几次；再遇到门槛按到时限算
-  liveness:                       # 开浏览器前先看岗位还在不在（specs/apply-liveness.md）；判不了的照常投
+  liveness:                       # 开浏览器前先看岗位还在不在；判不了的照常投
     enabled: true
     timeout_seconds: 10           # 单次请求最长多久
     request_delay_seconds: 2      # 两次请求之间至少隔多久
@@ -205,34 +235,56 @@ apply:                            # 投递（spec 4.10）
       - job posting has expired
       - this job is closed
       - job you are looking for is no longer
-form_fill:                        # 填表模块（specs/form-fill.md；切片计划见 specs/form-fill.plan.md、form-fill.slice2a.plan.md）。模型和超时沿用 apply.*
+form_fill:                        # 填表模块。模型和超时沿用 apply.*
   verification_code_max_age_seconds: 300 # 邮箱码交接时效；网站仍可能更早使其失效
   dir: form-fill                  # 运行目录，位于 storage.data_dir 下：runs/<运行编号>/<岗位 id>/ 和 feasibility.md
-  recordings_dir: recordings      # 录制目录，位于 form_fill.dir 下：recordings/<录制编号>/（spec 6.2）
+  recordings_dir: recordings      # 录制目录，位于 form_fill.dir 下：recordings/<录制编号>/
   answers_file: answers.yaml      # 标准答案，位于 apply.applicant_dir 下
   checklist_file: checklist.yaml  # 要求清单，位于 apply.applicant_dir 下
-  lists_dir: lists                # 岗位清单，位于 form_fill.dir 下；/apply 每一步写一份 <批次>-<步>.yaml（spec §10 第 87 条）
-  disallowed_tools:               # 填表 agent 另外禁用的工具，叠加在 apply.disallowed_tools 上（spec 5.6）
+  lists_dir: lists                # 岗位清单，位于 form_fill.dir 下；/apply 每一步写一份 <批次>-<步>.yaml
+  disallowed_tools:               # 填表 agent 另外禁用的工具，叠加在 apply.disallowed_tools 上
     - mcp__playwright__browser_run_code_unsafe   # 在服务进程里执行任意代码，等于有了命令行
     - mcp__playwright__browser_close             # 会关掉你正在检查的标签页
     - mcp__playwright__browser_network_request   # 这两个会把带 Cookie 的请求头交给模型，进而写进运行记录
     - mcp__playwright__browser_network_requests
-    - mcp__gmail__send_email                     # 填表 agent 只能搜索、读邮件找验证码，永远不发信（spec §10 第 105 条）
-  checkpoint_timeout_seconds: 5   # checkpoint 在这个时间内返回（spec 6.1 第 3 项）
-  watch_interval_seconds: 1       # 后台补录读页的间隔（spec 4.2）
-  stuck_after: 3                  # 同一页连续几次 checkpoint("filled") 没换页就让填表 agent 停下（spec 4.2）
-  network_max_mb: 30              # 第一页网络记录的上限（spec 6.2）
-open_answers:                     # 开放题答案库（specs/open-answers.md）；文件由 applicant.yaml 的 open_answers 指定
+    - mcp__gmail__send_email                     # 填表 agent 只能搜索、读邮件找验证码，永远不发信
+  checkpoint_timeout_seconds: 5   # checkpoint 在这个时间内返回
+  watch_interval_seconds: 1       # 后台补录读页的间隔
+  stuck_after: 3                  # 同一页连续几次 checkpoint("filled") 没换页就让填表 agent 停下
+  network_max_mb: 30              # 第一页网络记录的上限
+open_answers:                     # 开放题答案库；文件由 applicant.yaml 的 open_answers 指定
+  target:                         # 开放题目标；必须和下面 neon 的 harness、model、effort 一致，实际模型和新会话由 neon 通道逐题核实
+    worktree: current
+    session: new_background_chat
+    materials_project: resume-and-interview
+    provider: claude_code
+    model: claude-opus-5-5
+    effort: xhigh
+  neon:                           # 指定材料模式的开放题通道：材料项目的脚本每题新开一个无界面会话，用该 harness 自己的运行记录核实
+    harness: claude_code          # antigravity（agy + Gemini）或 claude_code（claude -p）；换 harness 时 target、model、effort 一起改
+    script: scripts/open_answer.sh  # 相对材料来源（resume-and-interview）根目录；按 OPEN_ANSWER_HARNESS 等环境变量选 harness
+    model: claude-opus-5-5        # 脚本向 harness 请求的模型，receipt.json 记的就是它；claude_code 下也是会话记录里必须出现的模型
+    effort: xhigh
+    dir: open-answers/neon        # 在 storage.data_dir 下，每个岗位、每个请求一个目录
+    timeout_seconds: 900
+    # 只用于 antigravity：agy 的位置、日志目录，日志里必须解析到的模型和选中的模型名（Gemini 4 Neon：gemini-4-neon / gemini-4-neon-xhigh）
+    agy: ~/.local/bin/agy
+    logs: ~/.gemini/antigravity-cli/log
+    resolved: gemini-4-neon-xhigh
+    label: Gemini 4 Neon (XHigh)
+    # 只用于 claude_code：claude 的位置、会话记录目录（每个会话一个 <会话编号>.jsonl）
+    claude: ~/.local/bin/claude
+    transcripts: ~/.claude/projects
   max_chars: 16000                # 已接受的条目注入填表指令的那一段最多多少字符；超了是校验错误，从不截断
-  pairs:                          # 草稿/定稿对（specs/open-answers.md 4.6）
+  pairs:                          # 草稿/定稿对
     dir: open-answers/pairs       # 每对一个 JSON 文件，位于 storage.data_dir 下（git 忽略）
-    rewritten_above: 0.5          # 改掉草稿的比例超过它算"重写"，不超过算"改过"；暂定，等有了真实的对再定（第 6 节第 3 问）
+    rewritten_above: 0.5          # 草稿改动比例超过此值时记为“重写”
     ask_reason_above: 0.5         # 改掉的比例超过它就问一个原因选择题；暂定，默认就是重写的那些
-  watch:                          # 运行结束后只读地看着填好的标签页，读回申请人的定稿（4.6 第 2 项）
-    timeout_seconds: null         # 一次最多看多久；null 不限时：工具服务开着、还有对在等就一直看（用户 2026-11-08 选定，决定 9）；写秒数就到时停下
+  watch:                          # 运行结束后只读观察已填写的标签页，读回申请人的定稿
+    timeout_seconds: null         # 一次最多看多久；null 不限时：工具服务开着、还有对在等就一直看；写秒数就到时停下
     poll_seconds: 5               # 多久读一次每个标签页
     read_seconds: 30              # 一次读最多多久（页面开着对话框时读会卡住）
-resume_tailor:                    # 按 JD 定制简历（specs/resume-tailor.md）；申请人的配置由 applicant.yaml 的 resume_tailor 指定
+resume_tailor:                    # 按 JD 定制简历；申请人的配置由 applicant.yaml 的 resume_tailor 指定
   dir: resume-tailor              # 各次定制的存档，位于 storage.data_dir 下（git 忽略）
   max_evaluations_per_run: 12     # 一次定制最多评价几次；到了就停下问申请人
   read_chars: 12000               # get_tailor_file 每段最多多少字符
@@ -240,8 +292,8 @@ resume_tailor:                    # 按 JD 定制简历（specs/resume-tailor.md
   pdfinfo: null
   pdftoppm: null
   pdftotext: null
-  evaluator:                      # 隔离的评价进程（规格第 5 节）
-    host: auto                    # auto | claude | codex；auto 用第一个隔离探测通过的；codex 还没做（切片 3）
+  evaluator:                      # 隔离的简历评价进程
+    host: auto                    # auto 选择隔离验证通过的后端，目前仅支持 Claude
     claude_bin: null              # null：PATH 里的 claude，没有就用 ~/.local/bin/claude
     model: null                   # null：CLI 默认模型
     max_budget_usd: 1.0           # 单次评价的费用上限（Claude 的 --max-budget-usd）
@@ -250,7 +302,7 @@ llm:
   provider: host                  # host：理解由对话中的宿主 agent 以工具参数提供；fake 仅用于测试；anthropic | openai_compatible 以后实现
   model: null
   api_key_env: null
-runtime:                         # public R2b S1; independent of legacy llm credentials
+runtime:                         # 独立的模拟运行环境，不使用 llm 的凭据
   protocol_version: 1
   provider:
     name: unconfigured

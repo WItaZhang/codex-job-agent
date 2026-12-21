@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title</title>
+<style>
+  :root {
+    --ink: #142f2e;
+    --muted: #526865;
+    --line: #dce5e1;
+    --accent: #006955;
+    --mint: #e1f4ed;
+    font: 15px/1.55 system-ui, sans-serif;
+    color: var(--ink);
+    background: #f7f9f7;
+  }
+  * { box-sizing: border-box }
+  body { margin: 0 auto; max-width: 1480px; padding: clamp(18px, 4vw, 58px) clamp(16px, 3.4vw, 48px) }
+  h1, p { margin: 0 }
+  header, h1, nav, button, label { display: flex; align-items: center }
+  header { gap: 10px; justify-content: space-between }
+  h1 { gap: 12px; font-size: 2rem; letter-spacing: .02em }
+  svg { background: var(--accent); border-radius: 10px; padding: 7px; color: white }
+  header time, p, th, .rank, .stamp, .reason { color: var(--muted) }
+  header time, .note { font-size: .88rem }
+  time, .score, .rank, button span { font-variant-numeric: tabular-nums }
+  p { margin-top: 6px; overflow-wrap: anywhere }
+  nav { gap: clamp(12px, 3vw, 36px); margin: 23px 0 12px; border-bottom: 1px solid var(--line) }
+  button {
+    font: inherit; font-weight: 550; color: var(--muted); background: transparent;
+    gap: 6px; cursor: pointer; padding: 10px 0; border: 0; border-bottom: 3px solid transparent;
+    margin-bottom: -1px;
+  }
+  button span { background: #eaf0ed; border-radius: 8px; padding: 1px 8px; font-size: .86rem }
+  button:hover, [aria-pressed=true] { color: var(--accent); border-color: currentColor }
+  [aria-pressed=true] span { color: white; background: var(--accent) }
+  #error { color: #9a3914 }
+  section { background: white; border: 1px solid var(--line); border-radius: 14px; margin-top: 16px }
+  table { width: 100%; border-spacing: 0 }
+  th { position: sticky; top: 0; background: #eff4f1; font-weight: 550; font-size: .86rem; white-space: nowrap }
+  th:first-child { border-top-left-radius: 14px }
+  th:last-child { border-top-right-radius: 14px }
+  th, td { text-align: left; padding: 12px clamp(8px, 1vw, 16px) }
+  td { border-top: 1px solid #e8eeeb; font-size: .94rem; overflow-wrap: anywhere }
+  .rank, .applied, .dismissed { text-align: center; width: 1% }
+  .score { color: var(--accent); font-weight: 650 }
+  .standard .score, .stamp { white-space: nowrap; width: 1% }
+  .title { width: 29%; font-weight: 600 }
+  .wide .title { width: 18% }
+  .wide .reason { width: 17% }
+  .wide th, .wide td { padding-inline: 8px }
+  .wide .score { width: 5% }
+  .wide .direction { min-width: 4.5em }
+  .wide .company { width: 11% }
+  .wide .location { min-width: 7em }
+  .wide .level { width: 8% }
+  a { color: inherit; text-decoration: none }
+  a::after { content: "\00a0↗"; font-size: .9em; color: #477c70 }
+  a:hover, a:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
+  small { font-weight: 500; color: #86510e; white-space: nowrap }
+  .stamp, .reason { font-size: .87rem }
+  .fresh time { color: var(--accent); background: var(--mint); padding: 3px 7px; border-radius: 6px }
+  .stamp time { display: inline-block; padding-inline: 7px }
+  tr:has(td):hover { background: #f6faf8 }
+  label { justify-content: center; cursor: pointer; min-height: 36px; gap: 7px }
+  input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; cursor: inherit }
+  label span { display: none }
+  #empty { text-align: center; padding: 38px 0 }
+  [hidden] { display: none !important }
+  @media (max-width: 975px) {
+    body { padding-block: 22px }
+    h1 { font-size: 1.55rem; gap: 8px }
+    svg { width: 32px; height: 32px }
+    nav { margin-top: 13px }
+    p, button { font-size: .92rem }
+    button { gap: 4px }
+    button span { padding: 1px 6px }
+    section { border: 0; background: transparent; margin-top: 14px }
+    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+    table, tbody { display: block }
+    tbody tr {
+      display: grid; grid-template-columns: auto 1fr 1fr; align-items: center; gap: 3px 10px;
+      background: white; padding: 14px 16px 6px; margin-bottom: 12px;
+      border: 1px solid var(--line); border-radius: 12px;
+    }
+    tbody tr td, .wide tbody td { border: 0; padding: 0; width: auto !important }
+    .rank { text-align: left; font-size: .85rem; grid-area: 1 / 1 }
+    .rank::before { content: "# " }
+    .score { grid-area: 1 / 3; text-align: right }
+    .score::before { content: "分数 "; font-weight: 400; font-size: .85rem }
+    .title, .company, .location, .reason { grid-column: 1 / -1 }
+    .title { font-size: 1.07rem; margin-top: 3px }
+    .location, .level, .direction { color: var(--muted); font-size: .88rem }
+    .stamp { grid-area: 1 / 2 }
+    .stamp time { padding-inline: 4px }
+    .direction, .level { grid-row: 5; color: var(--accent) }
+    .wide .score { white-space: normal }
+    .direction, .applied { grid-column: span 2 }
+    .reason { margin-top: 4px }
+    .applied, .dismissed { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 4px }
+    label { min-height: 40px }
+    label span { display: inline }
+  }
+  @media (max-width: 370px) {
+    header { align-items: start; flex-direction: column; gap: 4px }
+    nav { gap: 8px; flex-wrap: wrap }
+    tbody tr { padding-inline: 10px }
+    .score::before { content: "" }
+  }
+</style>
+</head>
+<body class="$layout" data-storage="$storage_key" data-legacy="$legacy_key">
+<header>
+  <h1>
+    <svg width="38" height="38" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="6" width="18" height="15" rx="3"/>
+      <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M8 13l3 3 5-5"/>
+    </svg>
+    $title
+  </h1>
+  <time>更新于 $day</time>
+</header>
+<p>$summary</p>
+<nav aria-label="岗位状态">
+  <button type="button" data-view="pending">待申请 <span></span></button>
+  <button type="button" data-view="applied">已申请 <span></span></button>
+  <button type="button" data-view="dismissed">已过期或放弃 <span></span></button>
+</nav>
+<p class="note">勾选仅保存在当前浏览器，刷新后归类。榜单排名和对话编号可能不同，更新清单时请给助手岗位链接。</p>
+<p id="error" role="alert" hidden>无法保存勾选，请在允许本地存储的浏览器中打开此文件。</p>
+<section>
+  <table aria-label="$title">
+    <thead><tr>$headings</tr></thead>
+    <tbody>$rows</tbody>
+  </table>
+  <p id="empty" role="status" hidden>此分类暂无岗位</p>
+</section>
+<script>
+const buttons = document.querySelectorAll('[data-view]');
+const rows = Array.from(document.querySelectorAll('tbody tr'), row => ({
+  row, ids: JSON.parse(row.dataset.ids), boxes: row.querySelectorAll('input')
+}));
+const key = document.body.dataset.storage + location.pathname;
+const legacy = document.body.dataset.legacy + location.pathname;
+let view = 'pending';
+
+function read() {
+  const stored = localStorage.getItem(key);
+  if (stored !== null) return new Map(JSON.parse(stored));
+  const old = JSON.parse(localStorage.getItem(legacy) || '[]');
+  return new Map(old.map(id => [id, 'applied']));
+}
+
+function unavailable() {
+  document.getElementById('error').hidden = false;
+  for (const box of document.querySelectorAll('input')) box.disabled = true;
+}
+
+// Keep the list still while the reader is working. Regroup on the next page load.
+let atLoad;
+function render() {
+  let saved;
+  try {
+    saved = read();
+  } catch {
+    unavailable();
+    saved = atLoad || new Map();
+  }
+  atLoad ??= saved;
+  const counts = {pending: 0, applied: 0, dismissed: 0};
+  for (const {row, ids, boxes} of rows) {
+    const status = ids.map(id => atLoad.get(id)).find(Boolean) || 'pending';
+    const checked = ids.map(id => saved.get(id)).find(Boolean);
+    counts[status]++;
+    for (const box of boxes) box.checked = box.dataset.status === checked;
+    row.hidden = status !== view;
+    row.cells[0].textContent = status === 'pending' ? counts.pending : '—';
+  }
+  for (const button of buttons) {
+    button.querySelector('span').textContent = counts[button.dataset.view];
+    button.setAttribute('aria-pressed', String(button.dataset.view === view));
+  }
+  document.getElementById('empty').hidden = counts[view] > 0;
+}
+
+function save(ids, box) {
+  try {
+    const saved = read();
+    for (const id of ids) {
+      if (box.checked) saved.set(id, box.dataset.status);
+      else saved.delete(id);
+    }
+    localStorage.setItem(key, JSON.stringify([...saved]));
+  } catch {
+    unavailable();
+  }
+  render();
+}
+
+for (const {ids, boxes} of rows) {
+  for (const box of boxes) box.onchange = () => save(ids, box);
+}
+for (const button of buttons) {
+  button.onclick = () => { view = button.dataset.view; render(); };
+}
+window.addEventListener('storage', render);
+render();
+</script>
+</body>
+</html>

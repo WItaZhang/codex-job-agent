@@ -18,6 +18,8 @@ from pathlib import Path
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from intent_job_agent.tools import TOOL_TIERS
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -27,7 +29,7 @@ async def handshake(command, args, cwd, env, initialize):
         async with ClientSession(read, write) as session:
             greeting = await session.initialize()
             names = sorted(t.name for t in (await session.list_tools()).tools)
-            assert len(names) == 67
+            assert names == sorted(TOOL_TIERS), "The host launcher did not expose the full tool registry"
             assert {"get_tailor_setup", "start_tailor_run", "adopt_tailored_resume"} <= set(names)
             assert {"discover_jobs", "select_today", "build_apply_list", "start_applying"} <= set(names)
             if initialize:

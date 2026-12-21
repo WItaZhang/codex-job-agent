@@ -1,5 +1,5 @@
 # SYNTHETIC: invented applicant answers; question wordings are real-world phrasings seen on application forms
-# (several from the 2026-10-15 batch). Confirmed with the user in the sample stage (specs/form-fill.md 2.3).
+# (several from the 2026-10-15 batch). Confirmed with the user in the sample stage.
 # Each case: question as shown on the page -> which answer-sheet entry it must map to -> expected value.
 synthetic: true
 answers:

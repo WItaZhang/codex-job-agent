@@ -74,7 +74,7 @@ def capture(args, endpoint, timeout):
 def main():
     from playwright.sync_api import sync_playwright
 
-    from intent_job_agent.browser_session import launch_arguments
+    from intent_job_agent.browser.browser_session import launch_arguments
 
     evidence = {"synthetic": True, "diagnostic_only": True, "platform": platform.platform(), "policy_changed": False}
     # Explicit non-private, read-only kernel status allowlist; never dump environment or user configuration.

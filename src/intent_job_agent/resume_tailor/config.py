@@ -1,6 +1,7 @@
-"""The applicant's resume_tailor.yaml (specs/resume-tailor.md section 2). Paths are relative to that file's folder,
+"""The applicant's resume_tailor.yaml. Paths are relative to that file's folder,
 or absolute (for example a personal knowledge base)."""
 
+import re
 from pathlib import Path
 
 import yaml
@@ -8,13 +9,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from ..domain import InvariantError
 
+NUMBER = re.compile(r"\d+(?:\.\d+)?")
+
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
 class Checks(_Model):
-    """The code checks a version must pass (section 4). Everything personal is configured here."""
+    """The code checks a version must pass. Everything personal is configured here."""
 
     must_keep: list[str] = []  # entries that must stay, matched by name in an entry macro
     approved_only_sections: list[str] = []  # entries whose items may only use approved numbers
@@ -86,8 +89,6 @@ class TailorFile(_Model):
         return [*self.roles.values(), *(p for p in (self.style, self.approved_numbers, self.rubric) if p)]
 
     def approved(self) -> set[str]:
-        from .checks import NUMBER
-
         if not self.approved_numbers or not self.approved_numbers.is_file():
             return set()
         return set(NUMBER.findall(self.approved_numbers.read_text(encoding="utf-8")))

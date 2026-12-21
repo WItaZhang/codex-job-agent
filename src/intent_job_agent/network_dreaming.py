@@ -19,7 +19,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import watchdog
+from .browser import watchdog
 from .network_experience import POLICY, digest
 
 CURRENT = ContextVar("network_execution", default=None)
@@ -498,8 +498,14 @@ def batch_work(data_dir, task, work, *, batch=None, continuation=None, run=None,
             if run is not None:
                 status = batch_status(run)
             logging.getLogger().removeHandler(handler)
-            journal.finish(execution, status)
             CURRENT.reset(token)
+            try:
+                journal.finish(execution, status)
+            except (OSError, sqlite3.Error):
+                # Applications commit an authoritative outcome to network_lifecycle with their results.
+                # sync_store will replay it without visiting the site again. Fetches have no such handoff.
+                if not (activity or {}).get("execution_id"):
+                    raise
 
     wrapped.execution_id = execution
     wrapped.journal = journal

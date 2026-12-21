@@ -1,4 +1,4 @@
-"""The form-fill local command (slice-1 plan sections 1 and 3).
+"""The form-fill local command.
 
     uv run python -m intent_job_agent.form_fill.cli report <run id>
 
@@ -8,7 +8,7 @@ reads profile.json, for the redaction and for contact fields that are never mask
 
 Pages saved before redact.VERSION (no "redaction" in meta.json) were masked with one placeholder per kind and wrote
 anyone's e-mail as [email]: they are checked against a sheet masked the same old way, and their contact fields are
-not reviewed (decision 20).
+not reviewed.
 """
 
 import argparse
@@ -19,7 +19,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .. import applicant as applicant_files
+from ..applications import applicant as applicant_files
 from ..config import Settings
 from ..domain import InvariantError
 from . import recording, runner
@@ -31,7 +31,7 @@ from .redact import VERSION, Redactor
 from .report import job_report, write_reports
 
 META_FILE, READBACK_FILE = runner.META_FILE, "readback.json"
-SKIPPED_FILE = "skipped.json"  # the jobs a run did not visit because they were recorded before (spec 4.1)
+SKIPPED_FILE = "skipped.json"  # the jobs a run did not visit because they were recorded before
 BLOCKED_FILE = "blocked.json"
 CONTINUATIONS_FILE = "continuations.json"
 
@@ -150,16 +150,16 @@ def _job(job_dir: Path) -> tuple[dict, tuple[ReadField, ...]]:
     try:
         rows = json.loads(readback.read_text(encoding="utf-8"))
         fields = (ReadField.model_validate(row) for row in rows)
-        # page chrome saved before decision 23 is left out; the other fields keep their numbers
+        # legacy page chrome is left out; the other fields keep their numbers
         return meta, tuple(f for f in fields if not is_page_chrome(f.question, f.value, f.required))
     except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValidationError):
         return {**meta, "status": "readback_failed", "notes": [*meta.get("notes", []), f"{READBACK_FILE} 读不出来"]}, ()
 
 
 def run_report(run_id: str, data_dir: Path, settings: Settings) -> Path:
-    """Check every job saved under the run again and write the reports. A job recorded page by page (slice 2a: its
+    """Check every job saved under the run again and write the reports. A job recorded page by page (its
     meta.json names its recording) is checked on every page of the recording, and the recording's meta.json gets
-    the conclusion (spec 4.1). Returns summary.md's path."""
+    the conclusion. Returns summary.md's path."""
     if not runner.SAFE_ID.match(run_id):
         raise InvariantError(f"not a run id: {run_id!r}")
     form_fill = Path(data_dir) / settings.form_fill.dir

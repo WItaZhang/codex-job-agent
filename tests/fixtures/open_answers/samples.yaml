@@ -1,5 +1,5 @@
 # SYNTHETIC: an invented applicant (Sam Example) and invented answers; nothing here comes from a real applicant or a
-# real knowledge base. Cases O1-O9 of specs/open-answers.samples.md. Each case's `bank` is written to
+# real knowledge base. Cases O1-O9. Each case's `bank` is written to
 # open_answers.yaml as it is; `expect` says what loading it and writing the instructions must show.
 synthetic: true
 profile:                      # ApplyPilot's format; the contact values the bank is checked against

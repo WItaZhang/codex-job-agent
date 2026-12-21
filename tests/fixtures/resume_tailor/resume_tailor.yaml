@@ -1,4 +1,4 @@
-# SYNTHETIC resume-tailor configuration for tests (specs/resume-tailor.md section 2).
+# SYNTHETIC resume-tailor configuration for tests.
 roles:
   ml: roles/ml.md
   risk: roles/risk.md

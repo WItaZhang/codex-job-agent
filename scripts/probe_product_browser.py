@@ -1,4 +1,4 @@
-"""R1b product-path fixture: fresh synthetic workspace/profile, about:blank only; no business tools."""
+"""Check the application's browser in a fresh synthetic workspace on about:blank only."""
 
 import argparse
 import asyncio
@@ -12,8 +12,8 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 from probe_browser_binding import TITLE, check_mcp
 
-from intent_job_agent import browser_session as bs
-from intent_job_agent import watchdog
+from intent_job_agent.browser import browser_session as bs
+from intent_job_agent.browser import monitor, watchdog
 from intent_job_agent.config import Settings
 from intent_job_agent.form_fill import checkpoint, readback
 from intent_job_agent.form_fill.redact import Redactor
@@ -25,7 +25,7 @@ def main():
     parser.add_argument("--system-chrome", action="store_true")
     args = parser.parse_args()
     assert version("playwright") == "1.56.0"
-    with tempfile.TemporaryDirectory(prefix="synthetic-r1b-product-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="synthetic-product-browser-") as tmp:
         root = Path(tmp).resolve()
         cfg = Settings.load(Path(__file__).resolve().parents[1] / "configs/default.yaml")
         cfg = cfg.model_copy(
@@ -66,7 +66,7 @@ def main():
                 webdriver = page.evaluate("navigator.webdriver")
                 browser_version = browser.version
                 target = next(t for t in bs.targets(binding, expected=expected) if t["title"] == TITLE)
-                watchdog.ChromeWatch(binding, [], expected=expected, control=True).check()
+                monitor.ChromeWatch(binding, [], expected=expected, control=True).check()
                 redactor = Redactor.from_profile({"personal": {"full_name": "Synthetic Applicant"}})
                 final = readback.read_final_page(binding, target, root / "readback", redactor, expected=expected)
                 assert final.fields

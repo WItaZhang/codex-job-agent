@@ -17,8 +17,9 @@ import httpx
 import yaml
 
 from .domain import InvariantError
+from .resources import network_policy
 
-POLICY = Path(__file__).resolve().parents[2] / "configs/network-experience.yaml"
+POLICY = network_policy()
 PENDING = ContextVar("network_pending", default=None)
 ACTIVE = ContextVar("network_guard", default=None)
 RESULTS = {"success", "transient", "rate_limit", "captcha", "login", "account_locked", "unknown", "interrupted"}
@@ -294,10 +295,34 @@ def guarded_fetch(fn):
     return wrapped
 
 
+def _record_application(guard, attempt, operation, spec, outcome):
+    """Finalize the site lease and observations only after the worker has returned."""
+    reason = {
+        "captcha": "captcha",
+        "login_issue": "login",
+        "sso_required": "login",
+        "email_verification": "login",
+        "account_locked": "account_locked",
+    }.get(outcome.reason)
+    result = reason or ("success" if outcome.status in {"applied", "waiting"} else "unknown")
+    guard.finish(attempt, result)
+    from .network_dreaming import observe
+
+    observe(
+        "stage",
+        site=scope(spec.url)[0],
+        operation=operation,
+        observation=reason or "returned",
+        job_id=getattr(spec, "job_id", None),
+    )
+    if result != "success":
+        outcome.notes.append(json.dumps(guard.report(), ensure_ascii=False))
+
+
 def guarded_application(fn):
     @wraps(fn)
     def wrapped(spec, data_dir, settings, *args, **kwargs):
-        from .apply_bridge import ApplyOutcome
+        from .applications.attempt import ApplyOutcome
 
         settings.require_external("network admission", data_dir)
         guard = Guard.local(data_dir)
@@ -311,26 +336,12 @@ def guarded_application(fn):
         except BaseException:
             guard.finish(a, "unknown")
             raise
-        reason = {
-            "captcha": "captcha",
-            "login_issue": "login",
-            "sso_required": "login",
-            "email_verification": "login",
-            "account_locked": "account_locked",
-        }.get(outcome.reason)
-        result = reason or ("success" if outcome.status in {"applied", "waiting"} else "unknown")
-        guard.finish(a, result)
-        from .network_dreaming import observe
-
-        observe(
-            "stage",
-            site=scope(spec.url)[0],
-            operation=operation,
-            observation=reason or "returned",
-            job_id=getattr(spec, "job_id", None),
-        )
-        if result != "success":
-            outcome.notes.append(json.dumps(guard.report(), ensure_ascii=False))
+        try:
+            _record_application(guard, a, operation, spec, outcome)
+        except Exception:
+            # Losing a site report cannot undo a submission. An unfinished lease
+            # stays closed to new attempts. Do not copy exception text into the result.
+            outcome.notes.append("联网记录未能完整写入，请核对联网状态。保留本次申请结果，不要因此重投。")
         return outcome
 
     return wrapped

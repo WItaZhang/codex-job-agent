@@ -1,4 +1,4 @@
-"""R1b explicit local-only capability probe; not a product entrypoint or authorization bypass.
+"""Exercise the browser binding locally with a synthetic browser session.
 
 Starts only its own fresh temporary profile and about:blank. Default: Playwright Chromium
 headless; --system-chrome: macOS system Google Chrome headed. Requires Python Playwright
@@ -22,10 +22,10 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from playwright.sync_api import sync_playwright
 
-from intent_job_agent import watchdog
+from intent_job_agent.browser import watchdog
 
 MCP_PACKAGE = "@playwright/mcp@0.0.83"
-TITLE = "Synthetic R1b binding probe"
+TITLE = "Synthetic browser binding probe"
 
 
 async def check_mcp(endpoint: str, temp: Path, *, wrong_guid: bool = False) -> dict:
@@ -81,7 +81,7 @@ def main():
     parser.add_argument("--system-chrome", action="store_true", help="Use macOS system Google Chrome, headed")
     args = parser.parse_args()
     assert version("playwright") == "1.56.0"
-    with tempfile.TemporaryDirectory(prefix="synthetic-r1b-browser-") as directory:
+    with tempfile.TemporaryDirectory(prefix="synthetic-browser-binding-") as directory:
         temp = Path(directory)
         profile = temp / "empty-profile"
         profile.mkdir(mode=0o700)

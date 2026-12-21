@@ -1,12 +1,11 @@
-"""The code verdict on one version (specs/resume-tailor.md section 4): hard checks on the tex, the evaluation's
+"""The code verdict on one version: hard checks on the tex, the evaluation's
 schema, and when to stop, go on or ask the applicant. Pure functions; the model never decides these."""
 
 import re
 
-from .config import Checks, Template
+from .config import NUMBER, Checks, Template
 
 DIMENSIONS = ["role_focus", "transferability", "tech_purpose", "language", "appeal", "format"]
-NUMBER = re.compile(r"\d+(?:\.\d+)?")
 DECISION = re.compile(r"^\s*[-*]\s*(I\d+)\s*[:：]\s*(部分采纳|不采纳|采纳)", re.M)
 ISSUE_ID = re.compile(r"^I\d+$")
 ARROWS = re.compile(r"→|\\rightarrow|\\to\b|\\longrightarrow")

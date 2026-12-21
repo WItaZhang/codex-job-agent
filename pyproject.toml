@@ -10,7 +10,9 @@ dependencies = [
     "httpx>=0.28.1",
     "mcp>=2.3.0",
     "pandas>=3.0.6",
+    "pillow>=13.0.0",
     "playwright==1.56.0",
+    "psutil>=7.2.2",
     "pydantic>=2.14.0",
     "python-jobspy>=1.3.0",
     "pyyaml>=6.0.3",
@@ -40,17 +42,60 @@ select = ["E", "F", "I", "B", "UP"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.importlinter]
+root_package = "intent_job_agent"
+
+[[tool.importlinter.contracts]]
+name = "Workflow modules have no circular dependencies"
+type = "acyclic_siblings"
+ancestors = [
+    "intent_job_agent.tools",
+    "intent_job_agent.tools.apply",
+    "intent_job_agent.intent",
+    "intent_job_agent.shortlist",
+    "intent_job_agent.jobs",
+    "intent_job_agent.jobs.discovery",
+    "intent_job_agent.applications",
+    "intent_job_agent.browser",
+    "intent_job_agent.form_fill",
+    "intent_job_agent.resume_tailor",
+    "intent_job_agent.runtime",
+]
+
+[[tool.importlinter.contracts]]
+name = "Intent logic never calls a host or application runner directly"
+type = "forbidden"
+source_modules = ["intent_job_agent.domain", "intent_job_agent.intent"]
+forbidden_modules = [
+    "intent_job_agent.tools",
+    "intent_job_agent.mcp_server",
+    "intent_job_agent.apply_bridge",
+    "intent_job_agent.applypilot_bridge",
+    "intent_job_agent.form_fill",
+    "intent_job_agent.applications",
+    "intent_job_agent.browser",
+]
+allow_indirect_imports = true
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/intent_job_agent"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "configs/default.yaml" = "intent_job_agent_data/default.yaml"
+"configs/network-experience.yaml" = "intent_job_agent_data/network-experience.yaml"
 ".claude/skills/cover-letter" = "intent_job_agent_data/cover-letter"
 
 [tool.hatch.build.targets.sdist]
 exclude = ["/scripts/ci_browser_userns.py"]
-only-include = ["src", "tests", "configs/default.yaml", ".claude/skills/cover-letter", "pyproject.toml", "uv.lock", "LICENSE", "NOTICE.md", "README.md", "scripts"]
+only-include = [
+    "src", "tests", "scripts", "configs/default.yaml", "configs/network-experience.yaml",
+    ".claude/skills/cover-letter", "pyproject.toml", "uv.lock", "LICENSE", "NOTICE.md", "README.md",
+]
 
 [tool.uv]
 # These replace uv defaults; preserve project/build inputs and track the unique resource sources.
-cache-keys = [{ file = "pyproject.toml" }, { file = "setup.py" }, { file = "setup.cfg" }, { dir = "src" }, { file = "configs/default.yaml" }, { file = ".claude/skills/cover-letter/**/*" }]
+cache-keys = [
+    { file = "pyproject.toml" }, { file = "setup.py" }, { file = "setup.cfg" }, { dir = "src" },
+    { file = "configs/default.yaml" }, { file = "configs/network-experience.yaml" },
+    { file = ".claude/skills/cover-letter/**/*" },
+]

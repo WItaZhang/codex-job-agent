@@ -1,7 +1,7 @@
-"""Bounded S1 execution. A provider returns suggestions, never executes business tools.
+"""Bounded simulation. A provider returns suggestions, never executes business tools.
 
 Worker lifetime is accounted for until it actually returns; cancellation does not release a
-slot for an uncooperative worker. Only fake is executable in S1, no SDK/HTTP/credential loader.
+slot for an uncooperative worker. The scripted provider runs locally without an SDK, HTTP or credentials.
 """
 
 import re
@@ -428,4 +428,4 @@ class Runtime:
             if type(call) is not dict or set(call) != {"name", "arguments"} or call["name"] not in allowed:
                 raise RuntimeFault("permission_denied")
             validate_value(allowed[call["name"]].parameters, call["arguments"])
-        return deepcopy(value)  # validated suggestion only; no dispatch in S1
+        return deepcopy(value)  # return the suggestion without executing it

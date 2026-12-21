@@ -1,11 +1,11 @@
-"""Matching (specs/form-fill.md 4.4; slice-1 plan section 1): which answer-sheet entry each field read back answers.
+"""Matching: which answer-sheet entry each field read back answers.
 
 A question is matched by the `asks` phrases first: a phrase must appear as whole words, the longest phrase wins, an
 entry whose `overrides` cover every other hit wins outright, and equal phrases on different entries are ambiguous.
 Without an `asks` hit, a few common labels built into the code match when they are the whole question ("First
 name", "Email", "Location"); contact labels go to the entry whose from_profile names that profile field. Without
 either, a phrase of two or more words still matches when its words appear in order with at most two other words
-between them in all ("years of engineering experience" for "years of experience", decision 23).
+between them in all ("years of engineering experience" for "years of experience").
 
 Education and work history come in segments: consecutive fields whose labels are record fields (School, Degree,
 Company, Job Title, From, To, City, Description ...). A label seen again starts the next segment. A label that hits

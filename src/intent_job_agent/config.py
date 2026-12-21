@@ -4,7 +4,9 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+
+from .domain import DIMENSIONS
 
 
 class _Section(BaseModel):
@@ -12,10 +14,27 @@ class _Section(BaseModel):
 
 
 class Scoring(_Section):
+    """A dimension's entry points are summed, capped at ±dimension_cap and scaled to -1..1; the score is the
+    weighted mean of the dimensions. A dimension without a weight counts 0 (its hard constraints still apply)."""
+
     level_points: dict[Literal["strong_avoid", "avoid", "prefer", "strong_prefer"], float]
+    dimension_cap: float = Field(gt=0)
+    dimension_weights: dict[str, float]
     recommend_threshold: float
     salary_below_floor_penalty: float
     salary_compare: Literal["max", "min"]
+
+    @field_validator("dimension_weights")
+    @classmethod
+    def valid_weights(cls, weights: dict[str, float]) -> dict[str, float]:
+        unknown = sorted(set(weights) - set(DIMENSIONS))
+        if unknown:
+            raise ValueError(f"Unknown dimensions in dimension_weights: {', '.join(unknown)}")
+        if any(weight < 0 for weight in weights.values()):
+            raise ValueError("dimension_weights must not be negative")
+        if not sum(weights.values()) > 0:
+            raise ValueError("dimension_weights needs at least one dimension with a positive weight")
+        return weights
 
 
 class Daily(_Section):
@@ -35,13 +54,13 @@ class AvatureDiscovery(_Section):
 
 
 class SmartRecruitersDiscovery(_Section):
-    """Detail reads of SmartRecruiters postings, whose list carries no text (specs/ats-registry.md §1)."""
+    """Detail reads of SmartRecruiters postings, whose list carries no text."""
 
     request_delay_seconds: float = Field(default=0.5, ge=0)
 
 
 class RegistryScan(_Section):
-    """Ranking a community board registry by matching postings, to pick boards from (specs/ats-registry.md §2)."""
+    """Ranking a community board registry by matching postings, to pick boards from."""
 
     state_file: str = "registry_scan.sqlite"  # under storage.data_dir
     output_file: str = "boards.candidates.registry.yaml"  # under storage.data_dir
@@ -53,8 +72,39 @@ class RegistryScan(_Section):
     samples: int = Field(default=3, ge=0)
 
 
+class CareerSiteDiscovery(_Section):
+    request_delay_seconds: float = Field(ge=0)
+    max_pages: int = Field(gt=0)
+
+
+class LinkedInDetail(_Section):
+    """Pacing of JobSpy's LinkedIn job-page reads."""
+
+    delay_seconds: float = Field(default=6, ge=0)
+    jitter_seconds: float = Field(default=3, ge=0)
+
+
+class JdBackfill(_Section):
+    """Filling pending JD from employers' official boards."""
+
+    boards_file: str = "jd_boards.yaml"  # under storage.data_dir
+    max_age_days: int = Field(default=14, gt=0)
+    found_retry_days: int = Field(default=30, gt=0)
+    miss_retry_days: int = Field(default=30, gt=0)
+    request_delay_seconds: float = Field(default=1, ge=0)
+    max_requests: int = Field(default=200, gt=0)
+
+
+class JdCoverage(_Section):
+    """The daily JD count per source and its warnings."""
+
+    history_days: int = Field(default=7, gt=0)
+    min_new: int = Field(default=5, gt=0)
+    drop_ratio: float = Field(default=0.5, gt=0, le=1)
+
+
 class SimplifyNewGrad(_Section):
-    """The SimplifyJobs New-Grad list (specs/newgrad-alerts.md §1)."""
+    """The SimplifyJobs New-Grad list."""
 
     enabled: bool = True
     url: str = "https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json"
@@ -62,7 +112,7 @@ class SimplifyNewGrad(_Section):
 
 
 class LinkedInAlerts(_Section):
-    """LinkedIn job alert emails the host reads from Gmail (specs/newgrad-alerts.md §2)."""
+    """LinkedIn job alert emails the host reads from Gmail."""
 
     enabled: bool = True
     gmail_query: str = "from:jobalerts-noreply@linkedin.com newer_than:2d"
@@ -78,10 +128,27 @@ class Discovery(_Section):
     proxy_env: str
     show_browser_window: bool = False  # smartextract's second read of a thin page; True: a visible window
     avature: AvatureDiscovery
+    career_sites: CareerSiteDiscovery = CareerSiteDiscovery(request_delay_seconds=2, max_pages=5)  # older workspaces
     smartrecruiters: SmartRecruitersDiscovery = SmartRecruitersDiscovery()
     registry_scan: RegistryScan = RegistryScan()
+    linkedin_detail: LinkedInDetail = LinkedInDetail()
+    jd_backfill: JdBackfill = JdBackfill()
+    jd_coverage: JdCoverage = JdCoverage()
     simplify_newgrad: SimplifyNewGrad = SimplifyNewGrad()
     linkedin_alerts: LinkedInAlerts = LinkedInAlerts()
+
+
+class BigCompanies(_Section):
+    """The standalone big-company track."""
+
+    config_file: str = "big_companies.yaml"  # under storage.data_dir
+    db_path: str = "data/local/big_companies.sqlite"
+    html: str = "data/local/apply/big-companies.html"
+    judge_daily: int = Field(default=30, ge=0)
+    judge_batch: int = Field(default=10, gt=0)
+    judge_chars: int = Field(default=3000, gt=0)
+    model: str = "haiku"
+    stale_days: int = Field(default=14, gt=0)
 
 
 class Tagging(_Section):
@@ -126,7 +193,7 @@ class CoverLetterRules(_Section):
 
 
 class ApplyDone(_Section):
-    """The done standard (spec section 9) that apply_stats checks a week against."""
+    """The done standard that apply_stats checks a week against."""
 
     weekly_target: int = Field(gt=0)  # successful submissions a week
     success_rate: float = Field(gt=0, le=1)  # submitted / (submitted + not submitted)
@@ -134,7 +201,7 @@ class ApplyDone(_Section):
 
 
 class ApplyWatchdog(_Section):
-    """Every wait of an apply step has a limit (spec section 10 items 107, 108, 114)."""
+    """Every wait of an apply step has a limit."""
 
     stall_seconds: float = Field(gt=0)  # an agent silent this long is stalled: it and its processes are ended
     drain_seconds: float = Field(gt=0)  # after the agent quits, how long its last output may still take
@@ -144,7 +211,7 @@ class ApplyWatchdog(_Section):
 
 
 class ApplyGateWait(_Section):
-    """How a live re-run of the gate list waits for the user at each gate (spec section 10 items 119, 121)."""
+    """How a live re-run of the gate list waits for the user at each gate."""
 
     timeout_seconds: float = Field(gt=0)  # one wait for the user to clear a gate in its tab
     poll_seconds: float = Field(gt=0)  # how often the wait looks for a reply, a closed tab or a received page
@@ -152,7 +219,7 @@ class ApplyGateWait(_Section):
 
 
 class ApplyLiveness(_Section):
-    """The check before an apply step opens a browser for a job (specs/apply-liveness.md). The defaults repeat
+    """The check before an apply step opens a browser for a job. The defaults repeat
     configs/default.yaml for workspaces whose settings.yaml predates this section."""
 
     enabled: bool = True
@@ -204,31 +271,30 @@ class Apply(_Section):
     disallowed_tools: list[str]
     chrome_profile_strip: list[str]
     done: ApplyDone
-    notify: bool  # a macOS notification when a step ends and jobs wait for the user (spec 4.10 item 10)
+    notify: bool  # a macOS notification when a step ends and jobs wait for the user
     watchdog: ApplyWatchdog
     gate_wait: ApplyGateWait
     liveness: ApplyLiveness = Field(default_factory=ApplyLiveness)
 
 
 class FormFill(_Section):
-    """The form-fill module (specs/form-fill.md); its model and timeout are apply.*'s."""
+    """The form-fill module; its model and timeout are apply.*'s."""
 
     verification_code_max_age_seconds: float = Field(default=300, gt=0)
     dir: str  # under storage.data_dir: runs/<run>/<job>/ and the run's feasibility.md
-    recordings_dir: str  # under dir: recordings/<recording id>/ (spec 6.2)
+    recordings_dir: str  # under dir: recordings/<recording id>/
     answers_file: str  # under apply.applicant_dir
     checklist_file: str  # under apply.applicant_dir
-    lists_dir: str  # under dir: the job lists, /apply's one per step (spec section 10 item 87)
+    lists_dir: str  # under dir: the job lists, /apply's one per step
     disallowed_tools: list[str]  # refused on top of apply.disallowed_tools
-    checkpoint_timeout_seconds: float  # a checkpoint call answers within this (spec 6.1 item 3)
-    watch_interval_seconds: float  # the background read of the job's tabs (spec 4.2)
-    stuck_after: int  # filled checkpoints in a row on one page before it says stop (spec 4.2)
-    network_max_mb: int  # the first page's network record stops growing here (spec 6.2)
+    checkpoint_timeout_seconds: float  # a checkpoint call answers within this
+    watch_interval_seconds: float  # the background read of the job's tabs
+    stuck_after: int  # filled checkpoints in a row on one page before it says stop
+    network_max_mb: int  # the first page's network record stops growing here
 
 
 class OpenAnswerPairs(_Section):
-    """Draft/final pairs (specs/open-answers.md 4.6). The two limits are provisional until real pairs exist (its
-    section 6, question 3)."""
+    """Draft/final pairs. The two limits are provisional until real pairs exist."""
 
     dir: str = "open-answers/pairs"  # under storage.data_dir, one JSON file per pair
     rewritten_above: float = Field(default=0.5, ge=0, le=1)  # a change above it is a rewrite, at most it an edit
@@ -236,23 +302,58 @@ class OpenAnswerPairs(_Section):
 
 
 class OpenAnswerWatch(_Section):
-    """How code watches a filled tab for the applicant's final (specs/open-answers.md 4.6, item 2)."""
+    """How code watches a filled tab for the applicant's final."""
 
     timeout_seconds: float | None = Field(default=None, gt=0)  # one watch at most; null (default): while pairs wait
     poll_seconds: float = Field(default=5, gt=0)  # each tab is read once every poll
     read_seconds: float = Field(default=30, gt=0)  # one read at most (a dialog left open holds a read)
 
 
+class OpenAnswerTarget(_Section):
+    """Desired routing metadata only. No address, session, permission or connection."""
+
+    worktree: Literal["current"] = "current"
+    session: Literal["new_background_chat"] = "new_background_chat"
+    # A previously packaged project label only identifies the material source, never a session address.
+    materials_project: str = Field(min_length=1, validation_alias=AliasChoices("materials_project", "project"))
+    provider: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+    effort: str = Field(min_length=1)
+
+
+class OpenAnswerNeon(_Section):
+    """The verified open-question channel of Qianqian mode: the material source's
+    script runs one new headless conversation per question on the configured harness and model; the harness's own
+    run record proves model and conversation (agy's run log, or Claude Code's session transcript)."""
+
+    harness: Literal["antigravity", "claude_code"] = "antigravity"
+    script: str = "scripts/neon_open_answer.sh"  # relative to the material source's root
+    model: str = "gemini-4-neon"  # what the script asks the harness for, as receipt.json records it
+    effort: str = "xhigh"
+    dir: str = "open-answers/neon"  # under storage.data_dir: one folder per job and request
+    timeout_seconds: float = Field(default=900, gt=0)
+    # antigravity only
+    agy: str = "~/.local/bin/agy"
+    logs: str = "~/.gemini/antigravity-cli/log"  # agy writes one log per run here
+    resolved: str = "gemini-4-neon-xhigh"  # the model agy's log must show the request resolved to
+    label: str = "Gemini 4 Neon (XHigh)"  # and the label it selected
+    # claude_code only
+    claude: str = "~/.local/bin/claude"
+    transcripts: str = "~/.claude/projects"  # Claude Code keeps one transcript per session under a project folder
+
+
 class OpenAnswers(_Section):
-    """The applicant's open-answer bank (specs/open-answers.md); the file is named in applicant.yaml."""
+    """The applicant's open-answer bank; the file is named in applicant.yaml."""
 
     max_chars: int = Field(default=16000, gt=0)  # the section the accepted entries make; over it: a problem, never cut
+    target: OpenAnswerTarget | None = None
+    neon: OpenAnswerNeon = OpenAnswerNeon()
     pairs: OpenAnswerPairs = OpenAnswerPairs()
     watch: OpenAnswerWatch = OpenAnswerWatch()
 
 
 class TailorEvaluator(_Section):
-    """The isolated evaluator process (specs/resume-tailor.md section 5)."""
+    """The isolated evaluator process."""
 
     host: Literal["auto", "claude", "codex"] = "auto"  # auto: the first host whose isolation probe passes
     claude_bin: str | None = None  # None: `claude` on PATH, else ~/.local/bin/claude
@@ -262,7 +363,7 @@ class TailorEvaluator(_Section):
 
 
 class ResumeTailor(_Section):
-    """Tailoring a resume to one job (specs/resume-tailor.md); the applicant's settings file is named in
+    """Tailoring a resume to one job; the applicant's settings file is named in
     applicant.yaml."""
 
     dir: str = "resume-tailor"  # under storage.data_dir (git-ignored)
@@ -293,6 +394,7 @@ class Settings(_Section):
     daily: Daily
     analysis: Analysis
     discovery: Discovery
+    big_companies: BigCompanies = BigCompanies()
     tagging: Tagging
     hard_review: HardReview
     apply_list: ApplyList
@@ -363,4 +465,4 @@ class Settings(_Section):
 
         self.validate_storage_boundary(*paths)
         if self.execution_mode == "local_only":
-            raise InvariantError(f"R1 local-only workspace: {operation} is disabled pending R4/R5")
+            raise InvariantError(f"This local-only workspace disables {operation}")

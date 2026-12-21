@@ -1,4 +1,4 @@
-"""Page identity, field numbers, stuck pages and the background reads (specs/form-fill.md 4.2, 4.3, 5.3; slice-2a plan).
+"""Page identity, field numbers, stuck pages and the background reads.
 
 Pure logic over snapshots: one read of one tab, as readback.snapshot makes it. The state is plain JSON (state.json),
 so the runner numbers the read made after the filling agent quit the same way the checkpoint service did.
@@ -33,7 +33,7 @@ class Snapshot:
     fields: tuple[ReadField, ...]
     read_at: str = ""
     password: bool = False
-    paths: tuple[str, ...] = ()  # each field's element (CSS path in its frame), for hiding it by column (5.6)
+    paths: tuple[str, ...] = ()  # each field's element (CSS path in its frame), for hiding it by column
     frames: tuple[int, ...] = ()  # each field's frame (0: the page itself)
     step: str = ""  # explicitly marked current step, distinct from fallback headings
 
@@ -133,7 +133,7 @@ class Recorder:
         keep = True
         if stage == "auto":
             # A read with fewer fields, all of them in the last one kept, may be the page being taken down: it is
-            # kept only when the next read shows the same fields (a follow-up that went away, spec 4.3).
+            # kept only when the next read shows the same fields (a follow-up that went away).
             shrunk = page.auto is not None and _within(questions, page.auto) and questions != page.auto
             keep = not shrunk or questions == page.last_read
             page.last_read = questions
@@ -283,9 +283,8 @@ class Recorder:
 
 
 def prefilled_sources(blank: tuple[ReadField, ...] | None, filled: tuple[ReadField, ...]) -> dict[str, str]:
-    """The source of every non-empty field (spec 5.3): page prefill when it had the same value at checkpoint
-    ("blank"), "unrecorded" when the page has no blank read to tell, otherwise "undeclared" (the filling agent's own
-    declarations come with slice 2c)."""
+    """The source of every non-empty field: page prefill when it had the same value at checkpoint
+    ("blank"), "unrecorded" when the page has no blank read to tell, otherwise "undeclared"."""
     before = None if blank is None else {f.id: f.value for f in blank}
     out = {}
     for f in filled:

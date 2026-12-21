@@ -1,2 +1,1 @@
-def hello() -> str:
-    return "Hello from intent-job-agent!"
+"""Local job discovery and application tools for Codex and Claude Code."""

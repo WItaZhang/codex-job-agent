@@ -16,7 +16,7 @@ class Model(BaseModel):
 class ProviderConfig(Model):
     name: Literal["fake", "unconfigured", "external"]
     model: str | None
-    credential_ref: str | None  # identifier only; S1 never resolves credentials
+    credential_ref: str | None  # identifier only, never resolved by the simulation
 
 
 class Budgets(Model):

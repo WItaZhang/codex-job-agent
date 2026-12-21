@@ -1,0 +1,67 @@
+# SYNTHETIC pages and API answers for job description retrieval. Shapes follow LinkedIn's guest job page and the public
+# Greenhouse, Ashby, Lever and Workday CXS answers; companies, titles, links and text are invented.
+linkedin_page: |
+  <html><head><title>Machine Learning Engineer</title></head><body>
+  <div class="show-more-less-html__markup"><p>SYNTHETIC posting. Build ranking models for a small team.</p>
+  <p>Python and SQL required.</p></div>
+  <div class="description__job-criteria-item"><h3 class="description__job-criteria-subheader">Seniority level</h3>
+  <span class="description__job-criteria-text">Entry level</span></div>
+  </body></html>
+linkedin_page_without_description: |
+  <html><head><title>LinkedIn</title></head><body><h1>Machine Learning Engineer</h1></body></html>
+linkedin_captcha_page: |
+  <html><head><title>Security Verification</title></head><body>
+  <div id="captcha-internal">Let's do a quick security check</div></body></html>
+official_text: SYNTHETIC official posting. Build ranking models end to end; Python and SQL required.
+greenhouse_board:
+  jobs:
+    - id: 4001
+      title: Machine Learning Engineer
+      absolute_url: https://job-boards.greenhouse.io/examplelabs/jobs/4001
+      location: {name: "San Francisco, CA"}
+      content: "&lt;p&gt;SYNTHETIC official posting. Build ranking models end to end; Python and SQL required.&lt;/p&gt;"
+      departments: []
+      updated_at: "2026-11-20T10:00:00-05:00"
+    - id: 4002
+      title: Machine Learning Engineer
+      absolute_url: https://job-boards.greenhouse.io/examplelabs/jobs/4002
+      location: {name: "New York, NY"}
+      content: "&lt;p&gt;SYNTHETIC New York posting.&lt;/p&gt;"
+      departments: []
+      updated_at: "2026-11-20T10:00:00-05:00"
+    - id: 4003
+      title: Data Engineer
+      absolute_url: https://job-boards.greenhouse.io/examplelabs/jobs/4003
+      location: {name: "San Francisco, CA"}
+      content: "&lt;p&gt;SYNTHETIC data posting.&lt;/p&gt;"
+      departments: []
+      updated_at: "2026-11-20T10:00:00-05:00"
+  meta: {total: 3}
+ashby_board:
+  jobs:
+    - title: Backend / AI Engineer
+      location: San Francisco
+      jobUrl: https://jobs.ashbyhq.com/samplecorp/1b2c3d4e-0000-4000-8000-000000000001
+      descriptionPlain: SYNTHETIC official posting. Build ranking models end to end; Python and SQL required.
+      isListed: true
+      isRemote: null
+lever_board:
+  - id: 5b0c2b9e-0000-4000-8000-000000000002
+    text: Applied Scientist
+    hostedUrl: https://jobs.lever.co/demoworks/5b0c2b9e-0000-4000-8000-000000000002
+    categories: {location: "Remote - United States"}
+    descriptionPlain: SYNTHETIC official posting. Build ranking models end to end; Python and SQL required.
+workday_search:
+  total: 2
+  jobPostings:
+    - title: Software Engineer II
+      externalPath: /job/San-Jose/Software-Engineer-II_R1001
+      locationsText: San Jose, CA
+    - title: Software Engineer II
+      externalPath: /job/Austin/Software-Engineer-II_R1002
+      locationsText: Austin, TX
+workday_detail:
+  jobPostingInfo:
+    title: Software Engineer II
+    jobDescription: "<p>SYNTHETIC official posting. Build ranking models end to end; Python and SQL required.</p>"
+    location: San Jose, CA

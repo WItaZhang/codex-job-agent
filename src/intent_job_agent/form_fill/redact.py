@@ -1,7 +1,7 @@
-"""Redaction at write time and the leak scan of written files (specs/form-fill.md 5.6; slice-1 plan, check 3).
+"""Redaction at write time and the leak scan of written files.
 
 Two ways, both applied: the applicant's own contact values from profile.json (with their normalized variants), and
-anything shaped like an e-mail address or a phone number. Names are not contact details (spec 2.3) and stay.
+anything shaped like an e-mail address or a phone number. Names are not contact details and stay.
 Raw values are never printed, logged or put in error messages; errors name only the field or kind.
 """
 
@@ -37,8 +37,8 @@ FIELDS = {  # personal.<field> in ApplyPilot's profile format -> kind (how the v
     "password": "password",
 }
 # Each field has its own placeholder, so a check of a saved page can tell the city from the street address, or the
-# LinkedIn URL from the GitHub one (decision 19). VERSION is written into each job's meta.json; pages saved before it
-# (no version) used one placeholder per kind and wrote anyone's e-mail and phone as [email] and [phone] (decision 20).
+# LinkedIn URL from the GitHub one. VERSION is written into each job's meta.json; pages saved before it
+# (no version) used one placeholder per kind and wrote anyone's e-mail and phone as [email] and [phone].
 VERSION = 2
 FIELD_PLACEHOLDER = {
     "email": "[email]",
@@ -117,7 +117,7 @@ UNIT = re.compile(r"[\s,]+(?=(?:apt|apartment|suite|ste|unit|floor|fl|room|rm)\b
 
 def address_parts(value: str) -> list[str]:
     """The street address and, when it carries a unit, the street and the unit on their own: forms often split them
-    over Address Line 1 and Line 2, and each line must be masked by itself (decision 22)."""
+    over Address Line 1 and Line 2, and each line must be masked by itself."""
     pieces = UNIT.split(value.strip(), maxsplit=1)
     parts = [value.strip()]
     if len(pieces) == 2:

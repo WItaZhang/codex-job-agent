@@ -1,11 +1,11 @@
-"""Reports (specs/form-fill.md 3.2, 5.2; slice-1 plan section 1): each job's conclusion, the numbered list of what the
+"""Reports: each job's conclusion, the numbered list of what the
 user has to do, the per-job JSON and the run's summary.md.
 
 Conclusions, first match wins: maybe_submitted (check 4 failed, or the last page says the application was received);
-not_eligible (the page says applicants like this one are rejected, and the filling agent stopped: decision 23);
+not_eligible (the page says applicants like this one are rejected, and the filling agent stopped);
 not_filled (a gate, or the filling agent stopped before the final page: needs_answer, stuck, page_error ...);
 unreadable (the tab was lost, the read failed, or nothing was read); do_not_submit (a wrong fact or an unfounded
-guess); check_then_submit (everything else: slice 1 has no reviewer, so code never says a form is fine as it is).
+guess); check_then_submit (everything else: a human still needs to review the form).
 """
 
 import json
@@ -27,8 +27,9 @@ CONCLUSIONS = {
 REASONS = {
     "gate": "门槛",
     "needs_answer": "缺标准答案",
+    "cover_letter_required": "表单必须交求职信",
     "stuck": "卡住",
-    "stopped": "你停下了",  # /apply's stop (spec section 10 item 109)
+    "stopped": "你停下了",  # /apply's stop
     "system_error": "程序没跑起来",
     "page_error": "页面出错",
     "expired": "已下架",
@@ -36,20 +37,21 @@ REASONS = {
     "login_failed": "登录或注册失败",
     "wrong_job": "跳到了别的岗位",
     "email_only": "只收邮件",
-    "screening_requires_candidate_written_answers": "筛选题要本人作答",  # /apply's shared rule (spec 5.5)
+    "screening_requires_candidate_written_answers": "筛选题要本人作答",  # /apply's shared rule
 }
 AGENT_REASONS = {
     "timeout": "stuck",
-    "stalled": "stuck",  # no output for too long: ended by code (spec section 10 item 107)
+    "stalled": "stuck",  # no output for too long: ended by code
     "no_result_line": "stuck",
     "system_error": "system_error",
-    "login_issue": "login_failed",  # could not sign in nor register: not a gate (spec 5.5)
+    "login_issue": "login_failed",  # could not sign in nor register: not a gate
 }
-ADVICE = {  # next action or real capability blocker; no extra user authorization gate (decision 25)
+ADVICE = {  # next action or real capability blocker; no extra user authorization gate
     "gate": "请你自己在标签页里过了这一关（不填 SSN、付款，不接受仲裁），实际门槛解决后由协调者安排重跑 {job}。",
     "needs_answer": "依据权威资料补齐标准答案；缺事实则报告，资料齐备后安排重跑 {job}。",
+    "cover_letter_required": "这个岗位按默认不交信，但表单必须交：要投就为 {job} 写信并保存，再重跑；不会自动写。",
     "stuck": "协调者检查卡住原因并安排重跑 {job}；不得编造答案。",
-    "stopped": (  # /apply's stop (spec section 10 item 109): the job is back where it was
+    "stopped": (  # /apply's stop: the job is back where it was
         "你在这一步运行时停下了它：这个岗位没有做完、也没有提交，标签页里可能有填了一半的表。它已回到原来的状态。"
     ),
     "system_error": (
@@ -62,12 +64,12 @@ ADVICE = {  # next action or real capability blocker; no extra user authorizatio
     "already_applied": "你已经申请过这个岗位，不用再填。",
     "wrong_job": "页面跳到了别的岗位，请确认清单里的地址。",
     "email_only": "这个岗位只收邮件投递。备注里的邮箱地址已经打码，请到岗位页面上看。",
-    "screening_requires_candidate_written_answers": (  # a rerun would stop on the same page (decision 33)
+    "screening_requires_candidate_written_answers": (  # a rerun would stop on the same page
         "这一页写明筛选题要你本人作答、不许用 AI 写，原文见备注。写不写由你决定：要投就在标签页里自己写完再提交。"
     ),
 }
 UNREADABLE = ("tab_lost", "readback_failed", "system_error")
-# RUN_RULES' result, and the one ApplyPilot's own prompt offers for a work-authorization bar (decision 23)
+# RUN_RULES' result, and the one ApplyPilot's own prompt offers for a work-authorization bar
 NOT_ELIGIBLE = ("not_eligible", "not_eligible_work_auth")
 SEVERITIES = {"fact": "错的事实", "guess": "无依据的猜测", "missing": "缺漏", "format": "格式与写法"}
 UNRECORDED = '未录到：这一页既没有 checkpoint("filled") 时的读回，也没有补录'
@@ -83,7 +85,7 @@ def conclude(meta: dict, results) -> tuple[str, str | None]:
     """(conclusion, why not filled) from the job's meta.json and its check results."""
     checks, page = meta.get("checks") or {}, meta.get("page") or {}
     status, agent = meta.get("status") or "filled", meta.get("agent_result")
-    received = page.get("received") or meta.get("received_seen")  # the final page, or any page recorded (5.6)
+    received = page.get("received") or meta.get("received_seen")  # the final page, or any page recorded
     if received or (checks.get("not_submitted") is False and agent != "already_applied"):
         return "maybe_submitted", None
     if agent in NOT_ELIGIBLE:
@@ -170,7 +172,7 @@ def _segment_items(results) -> list[str]:
 
 def todo_items(meta: dict, conclusion: str, reason: str | None, results) -> tuple[str, ...]:
     """The headline, then one item per problem, worst first; fields nobody checked are listed together. A job the
-    applicant is not eligible for gets the headline alone: there is nothing to fill in (decision 23)."""
+    applicant is not eligible for gets the headline alone: there is nothing to fill in."""
     items = [_headline(meta, conclusion, reason, results)]
     if conclusion == "not_eligible":
         return tuple(items)
@@ -270,7 +272,7 @@ def _page_items(pages, results=()) -> list[str]:
                 "请你在标签页里看这一页。"
             )
     unrecorded = [r for r in results if r.source == "unrecorded" and r.field_id]
-    if unrecorded:  # spec 3.2, 5.3: no blank read, so code cannot tell what the site filled in
+    if unrecorded:
         listed = "；".join(f"{r.field_id} {r.question}「{r.value}」" for r in unrecorded)
         items.append(f"这几栏的页没有填之前的录制，分不出是不是网站预填的（来源未录到），请在标签页里看一眼：{listed}")
     return items
@@ -278,7 +280,7 @@ def _page_items(pages, results=()) -> list[str]:
 
 def job_report(meta: dict, fields, answers, contacts: bool = True, pages=None) -> JobReport:
     """One job's report from its meta.json and the fields read back from its last page, or, for a run recorded page
-    by page (slice 2a), from every page of its recording (`pages`, recording.read_run). `contacts=False` for a page
+    by page, from every page of its recording (`pages`, recording.read_run). `contacts=False` for a page
     saved before redact.VERSION (see compare.check_page)."""
     company = meta.get("company", "")
     if pages is None:
@@ -323,7 +325,7 @@ def _problems(report: JobReport) -> set[str]:
 
 
 def summary_md(run_id: str, reports, skipped=(), blocked=()) -> str:
-    """The run's summary. `skipped`: jobs not visited because they were recorded before (spec 4.1)."""
+    """The run's summary. `skipped`: jobs not visited because they were recorded before."""
     reports = list(reports)
     counts = {c: sum(r.conclusion == c for r in reports) for c in CONCLUSIONS}
     lines = [
@@ -331,7 +333,7 @@ def summary_md(run_id: str, reports, skipped=(), blocked=()) -> str:
         "",
         f"- 岗位 {len(reports)} 个：" + "、".join(f"{CONCLUSIONS[c]} {n}" for c, n in counts.items() if n),
         "- 核对在存下的页上做，不访问网站。每个岗位的逐栏结果在同一目录的 <岗位>.json 里。",
-        "- 本模块从不提交；还没有独立评审（切片 2c），所以结论最好也只到“检查后可提交”。",
+        "- 本模块从不提交。自动核对不能替代本人检查，最好的结论是“检查后可提交”。",
         "",
     ]
     for report in reports:

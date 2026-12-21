@@ -1,5 +1,5 @@
 # SYNTHETIC rows for ApplyPilot's working DB (table `jobs`), shaped like what its sources stored on
-# 2026-10-13/14 for postings without text (spec section 10, slice 2c items 18-19). Companies, links and
+# 2026-10-13/14 for postings without text. Companies, links and
 # text are invented.
 text: &text >-
   SYNTHETIC posting. Build and ship machine learning systems with a small team. Own models from data

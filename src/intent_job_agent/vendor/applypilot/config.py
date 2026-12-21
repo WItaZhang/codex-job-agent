@@ -109,6 +109,7 @@ def normalize_search_config(raw: dict) -> dict:
         cfg.get("location_reject_non_remote") or location.get("reject_patterns") or []
     )
     cfg["exclude_titles"] = list(cfg.get("exclude_titles") or [])
+    cfg["exclude_companies"] = list(cfg.get("exclude_companies") or [])
     return cfg
 
 

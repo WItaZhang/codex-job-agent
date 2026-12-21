@@ -1,4 +1,4 @@
-"""Local-only R1 initialization. Layout markers are not user authorization."""
+"""Local-only workspace initialization. Layout markers are not user authorization."""
 
 import argparse
 import json
@@ -120,7 +120,7 @@ def resolve_settings(*, config: str | None = None, workspace: str | None = None)
 
 
 def main(argv=None) -> int:
-    from .discovery import PROVIDERS
+    from .jobs.discovery import PROVIDERS
 
     parser = argparse.ArgumentParser(description="Internal prerelease: workspace initialization and your own Chrome")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -130,6 +130,13 @@ def main(argv=None) -> int:
     paths = chrome.add_mutually_exclusive_group()
     paths.add_argument("--config")
     paths.add_argument("--workspace")
+    chrome.add_argument("--adopt-existing", metavar="WS_ENDPOINT", help="verify and register an already-open Chrome")
+    chrome.add_argument("--pid", type=int, help="OS browser PID, required only with --adopt-existing")
+    big = sub.add_parser("big-companies", help="the standalone daily big-company track")
+    big_paths = big.add_mutually_exclusive_group()
+    big_paths.add_argument("--config")
+    big_paths.add_argument("--workspace")
+    big.add_argument("--no-judge", action="store_true", help="skip the Haiku judging step")
     scan = sub.add_parser("registry-scan", help="rank a community board registry into candidate boards")
     scan_paths = scan.add_mutually_exclusive_group()
     scan_paths.add_argument("--config")
@@ -144,7 +151,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "registry-scan":
-            from . import registry_scan
+            from .jobs import registry_scan
 
             report = registry_scan.run(
                 resolve_settings(config=args.config, workspace=args.workspace),
@@ -158,10 +165,23 @@ def main(argv=None) -> int:
             )
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0
-        if args.command == "chrome":
-            from . import browser_session
+        if args.command == "big-companies":
+            from .jobs import big_company_track
 
-            binding = browser_session.open_instance(resolve_settings(config=args.config, workspace=args.workspace))
+            settings = resolve_settings(config=args.config, workspace=args.workspace)
+            code, report = big_company_track.run_track(settings, judge_postings=not args.no_judge)
+            print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
+            return code
+        if args.command == "chrome":
+            from .browser import browser_session
+
+            if (args.adopt_existing is None) != (args.pid is None):
+                raise InvariantError("Use --adopt-existing and --pid together")
+            settings = resolve_settings(config=args.config, workspace=args.workspace)
+            if args.adopt_existing is not None:
+                binding = browser_session.adopt_existing(settings, endpoint=args.adopt_existing, pid=args.pid)
+            else:
+                binding = browser_session.open_instance(settings)
             print(f"Chrome: {binding.profile}")
             return 0
         root = initialize(args.workspace)

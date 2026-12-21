@@ -3,6 +3,10 @@ __pycache__/
 .venv/
 .pytest_cache/
 .ruff_cache/
+/.import_linter_cache/
+/.playwright-mcp/
+/build/
+/dist/
 data/local/
 logs/
 .env

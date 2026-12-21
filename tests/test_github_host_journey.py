@@ -1,14 +1,16 @@
-"""20+ SYNTHETIC jobs through old host tools. External collector, pages and agents are explicit fakes."""
+"""SYNTHETIC journeys through the shared tools. Collectors, pages and agents are explicit fakes."""
 
 import json
 import socket
 from pathlib import Path
 
 import httpx
+import pytest
 import yaml
 
-from . import test_gate_handoff as gates
-from .test_slice6 import write_letters
+from intent_job_agent.domain import InvariantError
+from tests.apply import gates
+from tests.apply.fakes import DAY, SECRETS, add_jobs, write_letters
 
 box = gates.box
 
@@ -100,3 +102,70 @@ def test_four_skill_tool_journey_without_external_business(box, monkeypatch):
     assert applications[selected[1]]["status"] == "applied"
     assert applications[selected[2]]["status"] == "held"
     assert all(spec.mode != "submit" or spec.company != "Stripe, Inc." for spec in box.apply_runner.calls)
+
+
+def test_list_changes_and_fill_only_work_never_become_intent_feedback(box):
+    """A list can be refreshed, marked and handed off without a label or permission to submit."""
+    intent = box.get_intent()
+    ordinary, protected, skipped = add_jobs(box, ["Synthetic Co", "Stripe, Inc.", "Other Co"])
+    ranked = box.build_apply_list(DAY, limit=0)
+    assert ranked["pending"] == 3 and ranked["jobs"] == []
+    assert all(Path(ranked["files"][kind]).is_file() for kind in ("html", "json", "csv"))
+    box.mark_applications([skipped], "skipped")
+    assert {j["job_id"] for j in box.build_apply_list(DAY)["jobs"]} == {ordinary, protected}
+    for job in (ordinary, protected):
+        assert box.save_cover_letter(job, "ml")["letter"] is False
+
+    batch = box.prepare_apply_batch(DAY, stop_before_submit=True)
+    assert {j["letter"] for j in batch["jobs"]} == {"none"}
+    with pytest.raises(InvariantError, match="summary"):
+        box.start_applying(batch["batch_id"], batch["summary"] + " changed")
+    assert not box.apply_runner.calls
+    box.start_applying(batch["batch_id"], batch["summary"])
+    assert box.apply_status()["status"] == "done"
+    assert {spec.job_id: spec.mode for spec in box.apply_runner.calls} == {ordinary: "stop", protected: "stop"}
+    assert {key: row["status"] for key, row in box.store.applications().items()} == {
+        ordinary: "waiting",
+        protected: "waiting",
+        skipped: "skipped",
+    }
+    box.mark_applications([skipped], "pending")
+    assert [j["job_id"] for j in box.build_apply_list(DAY)["jobs"]] == [skipped]
+    assert box.get_intent() == intent and not box.store.labels() and not box.list_open_analyses()
+
+
+def test_fill_just_the_third_job_keeps_its_identity_after_the_list_changes(box):
+    """The user names a row in the displayed list, even if the next refresh changes its rank."""
+    add_jobs(box, ["Synthetic A", "Synthetic B", "Synthetic C", "Synthetic D"])
+    first, second, third, fourth = [row["job_id"] for row in box.build_apply_list(DAY)["jobs"]]
+    box.mark_applications([first], "skipped")
+    assert box.build_apply_list(DAY)["jobs"][2]["job_id"] == fourth
+    box.save_cover_letter(third, "ml")
+
+    batch = box.prepare_apply_batch(DAY, only=[third], stop_before_submit=True)
+    assert [row["job_id"] for row in batch["jobs"]] == [third]
+    box.start_applying(batch["batch_id"], batch["summary"])
+    assert [(call.job_id, call.mode) for call in box.apply_runner.calls] == [(third, "stop")]
+    assert box.store.applications()[third]["status"] == "waiting"
+    assert [row["job_id"] for row in box.build_apply_list(DAY)["jobs"]] == [second, fourth]
+    with pytest.raises(InvariantError, match="not pending"):
+        box.prepare_apply_batch(DAY, only=[third], stop_before_submit=True)
+
+
+def test_runner_failure_hides_contact_data_even_in_an_all_submit_step(box):
+    """Without a fill-only job the step still needs to redact its failure report."""
+    (job,) = add_jobs(box, ["Synthetic Co"])
+    box.save_cover_letter(job, "ml")
+    batch = box.prepare_apply_batch(DAY, only=[job])
+    assert batch["jobs"][0]["mode"] == "submit"
+
+    def broken_runner(spec):
+        raise RuntimeError(f"synthetic worker error for {SECRETS[0]}")
+
+    box.apply_runner = broken_runner
+    box.start_applying(batch["batch_id"], batch["summary"])
+    status = box.apply_status()
+    assert status["status"] == "failed"
+    assert "synthetic worker error" in status["error"]
+    assert SECRETS[0] not in json.dumps(status)
+    assert box.store.activity() is None

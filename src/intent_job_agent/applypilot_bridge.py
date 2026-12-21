@@ -3,7 +3,7 @@
 ApplyPilot's code keeps its own working database (`data/local/applypilot/applypilot.db`, its original
 schema). `sync` copies new postings from there into this project's store and refreshes the text of
 jobs that are not tagged or shown yet, or that are not shown and had no text, and the location of jobs nobody
-has seen or acted on yet (spec section 10, slice 2c items 18-19). Everything ApplyPilot collects is untrusted
+has seen or acted on yet. Everything ApplyPilot collects is untrusted
 job content.
 """
 
@@ -23,11 +23,11 @@ import yaml
 
 from .config import Settings
 from .domain import InvariantError, Job, Salary
-from .pretag import read_locations
+from .jobs.pretag import read_locations
 from .store import Store
 
 SOURCES = ("jobspy", "workday", "smartextract", "simplify_newgrad")
-# Sources that give a list without job text; their rows are staged by `stage` (specs/newgrad-alerts.md).
+# Sources that give a list without job text; their rows are staged by `stage`.
 LISTING_SOURCES = ("simplify_newgrad", "linkedin_alert")
 LLM_ENV = ("GEMINI_API_KEY", "OPENAI_API_KEY", "LLM_URL")  # ApplyPilot's provider variables
 _SALARY = re.compile(r"^([A-Z]{3}|\$)?([\d,]+(?:\.\d+)?)(?:-(?:[A-Z]{3}|\$)?([\d,]+(?:\.\d+)?))?(?:/(\w+))?$")
@@ -60,10 +60,13 @@ class Listing:
 
 
 def stage(path: Path, listings: list[Listing]) -> dict:
-    """Add listings to the working DB as rows without their text (specs/newgrad-alerts.md); a link already
+    """Add listings to the working DB as rows waiting for their text; a link already
     there is left as it is. The DB must exist (`configure`)."""
+    from .jobs import jd_fetch
+
     now, new = datetime.now(UTC).isoformat(), 0
     with closing(sqlite3.connect(path)) as db, db:
+        jd_fetch.schema(db)
         db.execute("CREATE TABLE IF NOT EXISTS intent_agent_company (url TEXT PRIMARY KEY, company TEXT)")
         db.execute(
             "CREATE TABLE IF NOT EXISTS intent_agent_listing (url TEXT PRIMARY KEY, source TEXT, attributes TEXT)"
@@ -83,6 +86,7 @@ def stage(path: Path, listings: list[Listing]) -> dict:
                 "INSERT OR REPLACE INTO intent_agent_listing VALUES (?, ?, ?)",
                 (item.url, item.source, json.dumps(item.attributes, ensure_ascii=False, sort_keys=True)),
             )
+            db.execute("INSERT OR IGNORE INTO intent_agent_jd VALUES (?, 'pending', 'listing_only')", (item.url,))
     return {"new": new, "already_staged": len(listings) - new}
 
 
@@ -197,7 +201,7 @@ def _keep_jobspy_company(jobspy) -> None:
 
 def _keep_workday_locations(workday) -> None:
     """ApplyPilot reads every Workday posting's detail but stores the search page's location text ("2 Locations",
-    or nothing for some employers); record the detail's places beside the row instead (spec 2c item 19)."""
+    or nothing for some employers); record the detail's places beside the row instead."""
     if getattr(workday.workday_detail, "_intent_agent_keeps_locations", False):
         return
     original = workday.workday_detail
@@ -229,9 +233,12 @@ def workday_location(info: dict) -> str:
     return "; ".join(dict.fromkeys(p.strip() for p in places if isinstance(p, str) and _value(p)))
 
 
-def run_sources(data_dir: Path, settings: Settings, sources: list[str], enrich: bool, client=None) -> dict:
+def run_sources(
+    data_dir: Path, settings: Settings, sources: list[str], enrich: bool, backfill: bool = True, client=None
+) -> dict:
     """Run the existing production adapters; unexposed requests are a trace gap."""
     settings.require_external("job discovery", data_dir)
+    from .jobs import jd_fetch
     from .network_dreaming import Journal, observe
 
     configure(data_dir, settings)
@@ -252,7 +259,11 @@ def run_sources(data_dir: Path, settings: Settings, sources: list[str], enrich: 
             if source == "jobspy":
                 from .vendor.applypilot.discovery import jobspy
 
-                report["stats"] = jobspy.run_discovery({**cfg, "proxy": proxy} if proxy else cfg)
+                with jd_fetch.paced_linkedin(config.DB_PATH, settings) as gate:
+                    try:
+                        report["stats"] = jobspy.run_discovery({**cfg, "proxy": proxy} if proxy else cfg)
+                    finally:
+                        report["linkedin_detail"] = gate.report()
             elif source == "workday":
                 from .vendor.applypilot.discovery import workday
 
@@ -280,6 +291,11 @@ def run_sources(data_dir: Path, settings: Settings, sources: list[str], enrich: 
             observation="error" if report["error"] else ("missing" if report["skipped"] else "returned"),
         )
         reports[source] = report
+    if backfill:
+        try:
+            reports["jd_backfill"] = jd_fetch.backfill(config.DB_PATH, data_dir, settings, client=client)
+        except Exception as error:
+            reports["jd_backfill"] = {"error": f"{type(error).__name__}: {error}"}
     if enrich:
         observe("stage", site="adapter:enrich", operation="discovery", observation="started")
         report = {"error": None, "skipped": None, "stats": None}
@@ -287,8 +303,11 @@ def run_sources(data_dir: Path, settings: Settings, sources: list[str], enrich: 
             from .vendor.applypilot.enrichment import detail
 
             detail.set_proxy(proxy)
-            report["retried"] = _retry_missing_text(config.DB_PATH)
-            report["stats"] = detail.run_enrichment(limit=settings.discovery.enrich_limit)
+            from unittest.mock import patch
+
+            with patch.object(detail, "SKIP_DETAIL_SITES", detail.SKIP_DETAIL_SITES | {"linkedin"}):
+                report["retried"] = _retry_missing_text(config.DB_PATH)
+                report["stats"] = detail.run_enrichment(limit=settings.discovery.enrich_limit)
         except Exception as error:
             report["error"] = f"{type(error).__name__}: {error}"
         observe(
@@ -302,7 +321,7 @@ def run_sources(data_dir: Path, settings: Settings, sources: list[str], enrich: 
 
 
 def _simplify(path: Path, data_dir: Path, settings: Settings, client) -> dict | None:
-    from . import simplify_newgrad
+    from .jobs import simplify_newgrad
 
     if not settings.discovery.simplify_newgrad.enabled:
         return None
@@ -321,7 +340,7 @@ def isolated_sites(smartextract):
     """While open, one smartextract site's exception becomes that site's failed result in ApplyPilot's own result
     shape (status SITE_ERROR), so its run goes on with the next site: ApplyPilot reads each page with no guard
     around it. Yields the failed sites (name, link, status, reason), its own *_ERROR results included. Interrupts
-    and exits still stop the run. The original function is back when this closes (spec 2c item 19)."""
+    and exits still stop the run. The original function is back when this closes."""
     original = smartextract._run_one_site
     failed: list[dict] = []
 
@@ -433,18 +452,31 @@ def sync(store: Store, data_dir: Path, settings: Settings) -> dict:
     location of jobs not shown, corrected or acted on (Workday's detail lists every place)."""
     settings.require_external("discovery synchronization", data_dir, store.path)
     path = staging_dir(data_dir, settings) / "applypilot.db"
-    counts = {"new": 0, "updated": 0, "relocated": 0, "retagged": 0, "relinked": 0, "excluded_titles": 0}
+    counts = {
+        "new": 0,
+        "updated": 0,
+        "relocated": 0,
+        "retagged": 0,
+        "relinked": 0,
+        "excluded_titles": 0,
+        "excluded_companies": 0,
+    }
     if not path.is_file():
         return counts
     configure(data_dir, settings)  # the base URLs that links are resolved with
     from .vendor.applypilot import config
     from .vendor.applypilot.enrichment import detail
 
-    excluded = [word.casefold() for word in config.normalize_search_config(_raw_searches(data_dir))["exclude_titles"]]
+    search_config = config.normalize_search_config(_raw_searches(data_dir))
+    excluded = [word.casefold() for word in search_config["exclude_titles"]]
+    excluded_companies = {name.strip().casefold() for name in search_config["exclude_companies"]}
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
     try:
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        from .jobs import jd_fetch
+
+        records = jd_fetch.metadata(db)
         companies = (
             {row["url"]: row["company"] for row in db.execute("SELECT url, company FROM intent_agent_company")}
             if "intent_agent_company" in tables
@@ -467,13 +499,17 @@ def sync(store: Store, data_dir: Path, settings: Settings) -> dict:
 
     counts["relinked"] = _relink(store)
     shown = store.shown_job_ids()
-    # Jobs whose location stays as it is (item 18): shown, corrected, or past "pending" on the apply list.
+    # Jobs whose location stays as it is: shown, corrected, or past "pending" on the apply list.
     kept = shown | set(store.tag_overrides())
     kept |= {job_id for job_id, application in store.applications().items() if application["status"] != "pending"}
     for row in rows:
         url = detail.resolve_url(row["url"], row["site"] or "") or row["url"]
         text = _value(row["full_description"]) or _value(row["description"])
         location = _value(locations.get(row["url"])) or _value(row["location"])
+        status, source_url = jd_fetch.state(row, records)
+        jd_attrs = {} if status == "present" else {"jd_status": status}
+        if status == "official":
+            jd_attrs["jd_source"] = source_url
         seen = store.external_row(url)
         if seen is None:
             title = _value(row["title"])
@@ -491,8 +527,13 @@ def sync(store: Store, data_dir: Path, settings: Settings) -> dict:
                 if source == "workday"
                 else ""
             )
+            if (company or "").strip().casefold() in excluded_companies:
+                store.mark_external(url, None, "excluded")
+                counts["excluded_companies"] += 1
+                continue
             attributes = {
                 **(json.loads(listing["attributes"]) if listing else {}),
+                **jd_attrs,
                 "site": row["site"] or "",
                 "strategy": strategy,
                 "application_url": _value(row["application_url"]),
@@ -522,8 +563,13 @@ def sync(store: Store, data_dir: Path, settings: Settings) -> dict:
                     store.untag(job.id)
                     counts["retagged"] += 1
                 stored = text
-            if stored != job.description:
-                store.add_job(store.job(job.id).model_copy(update={"description": stored}))
+            attrs = dict(job.attributes)
+            if stored == text:
+                attrs.pop("jd_status", None)
+                attrs.pop("jd_source", None)
+                attrs.update(jd_attrs)
+            if stored != job.description or attrs != job.attributes:
+                store.add_job(store.job(job.id).model_copy(update={"description": stored, "attributes": attrs}))
                 counts["updated"] += 1
             if location and location != job.location and job.id not in kept:
                 counts["retagged"] += _relocate(store, job.id, location)
@@ -532,7 +578,7 @@ def sync(store: Store, data_dir: Path, settings: Settings) -> dict:
 
 
 def _relocate(store: Store, job_id: str, location: str) -> bool:
-    """Give a stored job the location just read (item 18). A tagged job swaps its location tags for the pre-tags
+    """Give a stored job the location just read. A tagged job swaps its location tags for the pre-tags
     when every place is read, and otherwise goes back to tagging (returns True). Being tagged is kept as it was, so
     the swap uses no tagging budget."""
     job, requeued = store.job(job_id), False

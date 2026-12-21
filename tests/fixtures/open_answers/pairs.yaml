@@ -1,4 +1,4 @@
-# SYNTHETIC test data for open-answers slice 3 (specs/open-answers.samples.md, P1-P3 and P13). The applicant
+# SYNTHETIC test data for comparing draft and final answers. The applicant
 # (Sam Example), the job and every answer are made up; nothing here comes from a real applicant or knowledge base.
 synthetic: true
 question: Why do you want to join Acme Robotics?

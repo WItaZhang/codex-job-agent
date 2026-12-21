@@ -1,4 +1,4 @@
-"""Fact check (specs/form-fill.md 2.3, 4.4, 5.1, 5.2; slice-1 plan section 1): each field read back against the
+"""Fact check: each field read back against the
 entry it was matched to, by kind. Results: correct, wrong, no_answer, ambiguous, not_reviewed; severities: fact,
 guess, missing, format, none.
 
@@ -13,7 +13,7 @@ import datetime
 import re
 from typing import NamedTuple
 
-from ..duplicates import COMPANY_WORDS
+from ..jobs.duplicates import COMPANY_WORDS
 from .matching import is_empty, match_page, norm
 from .models import AnswerEntry, CheckResult
 from .redact import FIELD_PLACEHOLDER, PLACEHOLDER
@@ -115,7 +115,7 @@ def _company_names(company: str) -> list[str]:
 
 
 def _site_form(text: str, company: str) -> str:
-    """A "how did you hear" option in one spelling (decision 23): any trailing bracket left out; the job's company
+    """A "how did you hear" option in one spelling: any trailing bracket left out; the job's company
     name, "corporate" and "company's" as "company"; careers and jobs left out; website, page and portal as "site"."""
     t = f" {norm(TRAILING_BRACKET.sub('', text or ''))} "
     name = next((n for n in _company_names(company) if f" {n} " in t), None)
@@ -127,7 +127,7 @@ def _site_form(text: str, company: str) -> str:
 
 def _same_meaning(value: str, candidates, company: str = "") -> bool:
     """Equal as written; or without a trailing place in brackets ("I prefer not to disclose (United States of
-    America)"); or, for a site, the same once the job's company name is read as "company" (decision 23)."""
+    America)"); or, for a site, the same once the job's company name is read as "company"."""
     value = value or ""
     if _same(value, candidates):
         return True
@@ -402,7 +402,7 @@ def _number_min(entry: AnswerEntry, value: str) -> Verdict:
 
 def compare_value(entry: AnswerEntry, value: str, *, options=(), control: str = "text", company: str = "") -> Verdict:
     """One field outside a segment against its entry. `company` is the job's company, for "<company> Careers
-    Website" (decision 23)."""
+    Website"."""
     value = str(value or "")
     if entry.category == "contact":
         return _contact(entry, value)
@@ -526,7 +526,7 @@ def segment_score(entry: AnswerEntry, values: dict[str, str]) -> int:
 
 def _shown(value: str, entry: AnswerEntry | None, ambiguous) -> str:
     """The value as the report shows it. A field matched to a masked contact entry shows only placeholders: what
-    masking missed there is someone else's contact value (spec 5.6)."""
+    masking missed there is someone else's contact value."""
     contact = (entry is not None and entry.category == "contact" and entry.answer is None) or any(
         key.startswith("contact.") for key in ambiguous
     )
@@ -535,7 +535,7 @@ def _shown(value: str, entry: AnswerEntry | None, ambiguous) -> str:
 
 def contact_shown(value: str) -> str:
     """A contact field's value with only its placeholders and place names (states, countries) kept: any other text is
-    a contact value masking missed, shown as HIDDEN (spec 5.6, masking by column)."""
+    a contact value masking missed, shown as HIDDEN (masking by column)."""
     if is_empty(value):
         return value
     pieces = re.split(r"(\[[^\[\]]+\])", value)
@@ -554,8 +554,8 @@ def check_page(
     fields, answers: dict[str, AnswerEntry], contacts: bool = True, company: str = ""
 ) -> tuple[CheckResult, ...]:
     """Every field of the page checked, in page order, then one result per record segment the page lacks.
-    `contacts=False` for a page saved before redact.VERSION: its contact fields are not reviewed (decision 20).
-    `company` is the job's company (decision 23)."""
+    `contacts=False` for a page saved before redact.VERSION: its contact fields are not reviewed.
+    `company` is the job's company."""
     fields = list(fields)
     found = match_page(fields, answers, score=segment_score)
     labels = {segment.index: segment.label for segment in found.segments}
@@ -619,7 +619,7 @@ def check_page(
         elif is_empty(f.value):
             verdict = Verdict("no_answer")
         elif f.control == "file":
-            verdict = Verdict("not_reviewed", note="上传的文件，切片 2 再按运行记录核对")
+            verdict = Verdict("not_reviewed", note="上传文件未自动核对，请检查页面上的附件")
         else:
             verdict = Verdict("not_reviewed", note="没有对上标准答案，代码判断不了")
         results.append(CheckResult(**base, **verdict._asdict()))

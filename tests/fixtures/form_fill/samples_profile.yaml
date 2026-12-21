@@ -1,6 +1,6 @@
 # SYNTHETIC: invented applicant; question and option wordings are real-world phrasings, several from the
 # 2026-10-15 batch (LinkedIn Easy Apply pre-filled education, Workday drop-downs, EEO questions without a decline
-# option). Rules confirmed with the user in the sample stage (specs/form-fill.md 2.3, decisions 11-12).
+# option). Rules confirmed with the user in the sample stage.
 # result: correct = matches the answer sheet; wrong = contradicts it; no_answer = no standard answer applies.
 synthetic: true
 decline_wordings: &decline ["I don't wish to answer", "I do not wish to answer", "Prefer not to say", "I prefer not to specify", "Decline to answer", "I choose not to disclose"]

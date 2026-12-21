@@ -1,4 +1,4 @@
-"""One tailoring run on disk (specs/resume-tailor.md sections 3-6). Layout under <data>/<resume_tailor.dir>/:
+"""One tailoring run on disk. Layout under <data>/<resume_tailor.dir>/:
 
     probes.json                         isolation probe per evaluator CLI version
     <job id or slug>/jd.md, selection.md, requirements.json, user_feedback.md
@@ -21,8 +21,10 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .. import applicant as applicant_files
-from ..applicant import TAILORED_FILE
+from .. import materials
+from ..applications import applicant as applicant_files
+from ..applications.applicant import TAILORED_FILE
+from ..applications.application_files import ApplicationFiles
 from ..domain import InvariantError
 from ..form_fill.redact import FIELD_PLACEHOLDER, PLACEHOLDER, Redactor
 from . import checks
@@ -143,20 +145,28 @@ def chunks(text: str, size: int) -> list[str]:
 
 
 class Tailor:
-    def __init__(self, box):
-        self.box = box
-        self.settings = box.settings.resume_tailor
-        self.root = box.data_dir / self.settings.dir
-        self.programs = box.tailor_programs or Programs(self.settings)
-        self.runner = box.tailor_runner
+    def __init__(self, files: ApplicationFiles, *, programs=None, runner=None):
+        self.files = files
+        self.settings = files.settings.resume_tailor
+        self.root = files.data_dir / self.settings.dir
+        selected = materials.choice(files.data_dir / files.settings.apply.applicant_dir)
+        self.source_mode = bool(selected and selected.mode == "qianqian")
+        if self.source_mode:
+            self.root /= ".qianqian"
+        self.programs = programs or Programs(self.settings)
+        self.runner = runner
 
     # ---- configuration ---------------------------------------------------------------------------------------
 
     def load(self):
-        applicant = self.box._applicant()
+        applicant = self.files.load_applicant()
+        if self.source_mode != isinstance(applicant, materials.MaterialApplicant):
+            raise InvariantError("Material source changed during preparation. Recheck the selected version.")
+        if isinstance(applicant, materials.MaterialApplicant):
+            return applicant, applicant.source.tailor()
         if not applicant.resume_tailor:
             raise InvariantError("Resume tailoring is not configured: applicant.yaml has no resume_tailor")
-        applicant = self.box._ready_applicant()
+        applicant = self.files.ready_applicant()
         cfg = TailorFile.load(applicant.resume_tailor)
         problems = self._folder_problems(cfg, applicant)
         if problems:
@@ -166,7 +176,7 @@ class Tailor:
     def _folder_problems(self, cfg: TailorFile, applicant) -> list[str]:
         """Like apply_agent_read, except that a folder inside the applicant folder is fine: files are only read
         through get_tailor_file, which lists text files and never profile.json or .env."""
-        data = self.box.data_dir.resolve()
+        data = self.files.data_dir.resolve()
         profile = applicant.profile.resolve()
         own = applicant.folder.resolve()
         out = []
@@ -181,7 +191,7 @@ class Tailor:
         result = {"configured": False, "problems": [], "resumes": [], "directions": [], "evidence": [],
                   "programs": {}, "evaluator": {"host": None}}  # fmt: skip
         try:
-            applicant = self.box._applicant()
+            applicant = self.files.load_applicant()
         except InvariantError as error:
             result["problems"].append(str(error))
             return result
@@ -197,6 +207,9 @@ class Tailor:
             return result
         result["configured"] = True
         result["directions"] = sorted(cfg.roles)
+        if isinstance(applicant, materials.MaterialApplicant):
+            result["material_source"] = applicant.source.report(verify=False)
+            result["directions"] = sorted(applicant.source.directions)
         result["evidence"] = self._evidence_files(cfg)
         available = getattr(self.programs, "available", None)
         result["programs"] = available() if available else {}
@@ -204,8 +217,8 @@ class Tailor:
         return result
 
     def _evaluator_status(self) -> dict:
-        if self.box.settings.resume_tailor.evaluator.host == "codex":
-            return {"host": None, "reason": "The Codex evaluator is not available yet (spec 5.3, slice 3)"}
+        if self.settings.evaluator.host == "codex":
+            return {"host": None, "reason": "The Codex evaluator is not available yet"}
         host = self._claude()
         if not host.binary():
             return {"host": None, "reason": "The Claude CLI is not installed"}
@@ -219,9 +232,13 @@ class Tailor:
         return {"host": "claude", "cli_version": version, "probe": "passed" if probe else "pending"}
 
     def _claude(self) -> ClaudeHost:
-        return ClaudeHost(self.box.settings.resume_tailor.evaluator, self.runner)
+        return ClaudeHost(self.settings.evaluator, self.runner)
 
     def _evidence_files(self, cfg: TailorFile) -> list[dict]:
+        if isinstance(cfg, materials.MaterialTailor):
+            return [
+                {"id": key, "path": str(path), "status": "reference only"} for key, path in cfg.evidence_files.items()
+            ]
         out = []
         for n, folder in enumerate(cfg.evidence_read, 1):
             for path in sorted(folder.rglob("*")):
@@ -251,6 +268,10 @@ class Tailor:
         if file_id == "rubric":
             return cfg.rubric or RUBRIC
         if kind == "evidence":
+            if isinstance(cfg, materials.MaterialTailor):
+                if file_id not in cfg.evidence_files:
+                    raise InvariantError("This note is not listed by the material source")
+                return cfg.evidence_files[file_id]
             index, _, rel = rest.partition("/")
             if not index.isdigit() or not 1 <= int(index) <= len(cfg.evidence_read) or not rel:
                 raise InvariantError(f"{file_id!r} is not an evidence file")
@@ -275,8 +296,8 @@ class Tailor:
 
     def file(self, file_id: str, part: int, run_id: str | None) -> dict:
         applicant, cfg = self.load()
-        parts = chunks(self.resolve(file_id, applicant, cfg, run_id).read_text(encoding="utf-8"),
-                       self.settings.read_chars)  # fmt: skip
+        path = self.resolve(file_id, applicant, cfg, run_id)
+        parts = chunks(materials.text(applicant, path), self.settings.read_chars)
         if not 1 <= part <= len(parts):
             raise InvariantError(f"{file_id} has parts 1 to {len(parts)}, not {part}")
         return {"id": file_id, "part": part, "parts": len(parts), "text": parts[part - 1]}
@@ -295,6 +316,12 @@ class Tailor:
         path = self.root / key / stamp
         if not (path / "meta.json").is_file():
             raise InvariantError(f"No tailoring run {run_id!r}")
+        if self.source_mode:
+            applicant, _ = self.load()
+            meta = _read_json(path / "meta.json")
+            resume = applicant.resume(meta["resume_id"])
+            if applicant.version(resume) != meta.get("material_version"):
+                raise InvariantError("Material version changed since this tailoring run. Start from the current base.")
         return path
 
     def start(
@@ -313,8 +340,12 @@ class Tailor:
             raise InvariantError(f"Unknown direction {direction!r}; choose from {sorted(cfg.roles)}")
         if not reason or not reason.strip():
             raise InvariantError("Say why this resume is the base (reason)")
+        base = materials.text(applicant, resume.tex)
+        provenance = {}
+        if isinstance(applicant, materials.MaterialApplicant):
+            provenance = {"material_version": applicant.version(resume), "source_revision": applicant.source.head}
         if job_id is not None:
-            jd = self.box.store.job(job_id).description
+            jd = self.files.store.job(job_id).description
             key = re.sub(r"[^A-Za-z0-9_.-]", "_", job_id)
         else:
             if not slug or not SLUG.match(slug):
@@ -340,12 +371,11 @@ class Tailor:
         if second_choice:
             lines.append(f"- second choice: {second_choice.strip()}")
         (folder / "selection.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        base = resume.tex.read_text(encoding="utf-8")
         (run / "v00" / "resume.tex").write_text(base, encoding="utf-8")
         run_id = f"{key}/{run.name}"
         _write_json(run / "meta.json", {"run_id": run_id, "job_id": job_id, "slug": slug, "resume_id": resume_id,
                                         "direction": direction, "mode": mode, "base_sha256": _sha(resume.tex),
-                                        "created": _now()})  # fmt: skip
+                                        "created": _now(), **provenance})  # fmt: skip
         return {"run_id": run_id, **self._render(run / "v00", cfg, None)}
 
     def _render(self, vdir: Path, cfg: TailorFile, base: str | None) -> dict:
@@ -464,9 +494,8 @@ class Tailor:
                 "usage": usage}  # fmt: skip
 
     def _host(self) -> ClaudeHost:
-        if self.box.settings.resume_tailor.evaluator.host == "codex":
-            raise InvariantError("The Codex evaluator is not available yet: Codex cannot be isolated so far "
-                                 "(specs/resume-tailor.md 5.3, slice 3); use host auto or claude")  # fmt: skip
+        if self.settings.evaluator.host == "codex":
+            raise InvariantError("The Codex evaluator has no verified isolation. Use host auto or claude.")
         host = self._claude()
         if not host.binary():
             raise InvariantError("The Claude CLI is not installed; the evaluator needs it")
@@ -579,20 +608,20 @@ class Tailor:
             self._round(run, vdir, result)
         return result
 
-    # ---- adoption (section 3, items 3-4) ----------------------------------------------------------------------
+    # ---- adoption ----------------------------------------------------------------------
 
     def adopt(self, job_id: str, run_id: str | None, version: str | None, reason: str | None, actor: str) -> dict:
         if actor not in ("user", "delegated_coordinator"):
             raise InvariantError("actor must be user or delegated_coordinator (an audit statement, not a login)")
-        self.box.store.job(job_id)
-        base = applicant_files.folder(self.box.data_dir, self.box.settings.apply.applicant_dir)
+        self.files.store.job(job_id)
+        base = applicant_files.folder(self.files.data_dir, self.files.settings.apply.applicant_dir)
         path = base / TAILORED_FILE
         key = re.sub(r"[^A-Za-z0-9_.-]", "_", job_id)
         record = {"job_id": job_id, "actor": actor, "reason": (reason or "").strip() or None, "at": _now()}
         if version is None:  # withdrawing needs neither the tailoring settings nor the run folder
             if run_id is not None:
                 raise InvariantError("Give a version to adopt it, or only the job id to withdraw the adoption")
-            with self.box.store.exclusive():  # read and rewrite as one step against another session
+            with self.files.store.exclusive():  # read and rewrite as one step against another session
                 entries = applicant_files.read_tailored(base)
                 if not any(e.get("job_id") == job_id for e in entries):
                     raise InvariantError(f"No tailored resume is adopted for {job_id}")
@@ -630,7 +659,7 @@ class Tailor:
         txt.write_text(self.programs.text(pdf), encoding="utf-8")
         entry = {"id": tailored_id(job_id), "job_id": job_id, "pdf": str(pdf), "text": str(txt), "sha256": _sha(pdf),
                  "use_for": f"Tailored for job {job_id} ({run_id} {version}): use it for this job"}  # fmt: skip
-        with self.box.store.exclusive():  # read again inside the lock: another session may have just written
+        with self.files.store.exclusive():  # read again inside the lock: another session may have just written
             entries = applicant_files.read_tailored(base)
             self._write_tailored(path, [*(e for e in entries if e.get("job_id") != job_id), entry])
         self._void_letter(job_id)
@@ -641,15 +670,15 @@ class Tailor:
     @staticmethod
     def _write_tailored(path: Path, entries: list[dict]) -> None:
         """Written whole to a temporary file, then renamed: an interrupted write never leaves a broken file."""
-        head = "# Written by adopt_tailored_resume (specs/resume-tailor.md). Do not edit; withdraw or adopt instead.\n"
+        head = "# Written by adopt_tailored_resume. Do not edit; withdraw or adopt instead.\n"
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         tmp.write_text(head + yaml.safe_dump(entries, allow_unicode=True, sort_keys=False), encoding="utf-8")
         os.replace(tmp, path)
 
     def _void_letter(self, job_id: str) -> None:
         """A letter was written from the old resume: forget it, so it is written again from the new one."""
-        self.box.store.delete_cover_letter(job_id)
-        for path in self.box._letter_files(job_id):
+        self.files.store.delete_cover_letter(job_id)
+        for path in self.files.letter_files(job_id):
             path.unlink(missing_ok=True)
 
     # ---- requirements and status ------------------------------------------------------------------------------
@@ -671,7 +700,7 @@ class Tailor:
                     continue
                 if ev.file.startswith(("role/", "rubric", "style", "approved_numbers")):
                     problems.append(f"requirement {n}: {ev.file} is not the applicant's material")
-                elif _squash(ev.quote) not in _squash(source.read_text(encoding="utf-8")):
+                elif _squash(ev.quote) not in _squash(materials.text(applicant, source)):
                     problems.append(f"requirement {n}: the quote is not in {ev.file}")
         if problems:
             raise InvariantError("Requirements not saved: " + "; ".join(problems))

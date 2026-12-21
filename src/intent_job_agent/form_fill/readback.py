@@ -1,4 +1,4 @@
-"""Read back the final page of a job's tab over CDP (specs/form-fill.plan.md, section 1).
+"""Read back the final page of a job's tab over CDP.
 
 The script run in the page (EXTRACT_JS) only collects raw nodes; `normalize` turns them into ReadFields in Python.
 Nothing here navigates, clicks, types or closes a tab. Everything is generic: no site names or site selectors."""
@@ -11,24 +11,25 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
 from urllib.parse import urlsplit
 
-from .. import browser_session, watchdog
+from ..browser import browser_session, watchdog
 from ..domain import InvariantError
+from . import screenshots
 from .columns import mask_snapshot
 from .compare import HIDDEN as HIDDEN_TEXT
 from .compare import PART_EMPTY
 from .matching import NAVIGATION, is_empty, norm
 from .models import PageState, ReadField
 from .recorder import Snapshot
+from .redact import Redactor
 
 # Runs in each frame. Returns {"url", "scope", "controls": [...], "pairs": [...], "actions": [...], "notices": [...],
 # "step", "headings"}; "order" is the document order in the frame. An open modal dialog makes the rest of the page
 # inert, so only the dialog is read ("scope": "dialog"), unless nothing in it can be read. "actions" are the visible
 # button texts there, "notices" the page's headings, alerts and status lines (both for check 4). "step" is the text of
 # the current step (aria-current="step"), "headings" the visible headings read, and each control and pair carries
-# its "section", the nearest heading above it (the page's title and the fields' identity, spec 4.3).
+# its "section", the nearest heading above it (the page's title and the fields' identity).
 EXTRACT_JS = r"""() => {
   const NO_TEXT = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SELECT", "OPTION", "TEXTAREA", "INPUT",
     "BUTTON", "IFRAME", "SVG"]);
@@ -83,7 +84,7 @@ EXTRACT_JS = r"""() => {
   const ownText = (el) => Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.data.trim());
   const hasControl = (el) => el.matches(CONTROLS) || el.querySelector(CONTROLS + "," + TOGGLES) !== null;
   const required = (el) => !!el.required || el.getAttribute("aria-required") === "true";
-  // A CSS path from body, as CONTACT_JS writes it: the element to hide when its field is a contact field (5.6).
+  // The same path as CONTACT_JS, so a field known to hold contact information can be hidden by column.
   const pathOf = (el) => {
     const parts = [];
     for (let e = el; e && e !== document.body; e = e.parentElement) {
@@ -457,56 +458,6 @@ EXTRACT_JS = r"""() => {
   };
 }"""
 
-# Runs in each frame for the screenshot blackout. One node per element under body (open shadow roots count as the
-# host's text): its index, its parent's index, a CSS path to it and the text it shows. Inputs and selects stand for
-# their value; a password's value is never taken.
-CONTACT_JS = r"""() => {
-  const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
-  const nodes = [];
-  // Paths start at body: Playwright's screenshot mask does not match selectors that start at the html element.
-  const path = (el) => {
-    const parts = [];
-    for (let e = el; e && e !== document.body; e = e.parentElement) {
-      let n = 1;
-      for (let s = e.previousElementSibling; s; s = s.previousElementSibling) n++;
-      parts.unshift(`:nth-child(${n})`);
-    }
-    return ["body", ...parts].join(" > ");
-  };
-  const walk = (el, parent) => {
-    const tag = el.tagName.toUpperCase();
-    if (SKIP.has(tag)) return "";
-    const style = getComputedStyle(el);
-    if (style.display === "none") return "";
-    const visible = style.visibility !== "hidden" && style.visibility !== "collapse";
-    const i = nodes.length;
-    const node = { i, parent, path: path(el), text: "" };
-    nodes.push(node);
-    let text = "";
-    if (tag === "INPUT" || tag === "TEXTAREA") {
-      if (visible) {
-        const value = (el.type || "").toLowerCase() === "password" ? "" : el.value;
-        text = value || el.getAttribute("placeholder") || "";
-      }
-    } else if (tag === "SELECT") {
-      if (visible) text = Array.from(el.selectedOptions || []).map((o) => o.text).join(" ");
-    } else {
-      // Aggregate the same rendered descendants we inspect. textContent also contains skipped scripts and
-      // hidden metadata, which used to leave an unmatched secret on the form/body and black out everything.
-      for (const c of el.childNodes) {
-        if (c.nodeType === 3 && visible) text += c.data;
-        else if (c.nodeType === 1) text += walk(c, i);
-      }
-    }
-    // Shadow content remains conservatively protected at its host (there is no light-DOM CSS path to it).
-    if (el.shadowRoot) text += " " + (el.shadowRoot.textContent || "");
-    node.text = text;
-    return text;
-  };
-  if (!document.body) throw new Error("no body");
-  walk(document.body, -1);
-  return nodes;
-}"""
 SCREENSHOT_NOTE = "screenshot-not-saved.txt"
 
 # Runs in the main frame: the page as simplified HTML (no scripts, styles or templates), written from the live DOM
@@ -545,7 +496,7 @@ QUESTION_SOURCES = ("label_for", "labelledby", "aria_label", "wrapping", "legend
 DATE_PARTS = frozenset({"month", "day", "year", "mm", "dd", "yyyy", "yy"})
 GROUP_SOURCES = ("group_labelledby", "group_aria_label", "legend", "inner", "preceding")
 
-# Check 4 (slice-1 plan, section 2): buttons that still send the form or move it on, and words saying it was received.
+# Check 4: buttons that still send the form or move it on, and words saying it was received.
 SUBMIT_WORDS = re.compile(r"\bsubmit\b|send application|finish application|complete application", re.I)
 NEXT_WORDS = re.compile(r"^(next|continue|review|save and continue|save & continue)\b", re.I)
 RECEIVED_WORDS = re.compile(
@@ -555,7 +506,7 @@ RECEIVED_WORDS = re.compile(
 )
 
 
-# Page chrome that is not a field (decision 23): widget text and block titles that read as a label when empty.
+# Page chrome that is not a field: widget text and block titles that read as a label when empty.
 WIDGET_TEXT = frozenset({"application", "items selected", "or", "options expanded", "options collapsed"})
 SECTION_TOGGLE = re.compile(
     r"^(work (history|experience)|education|websites?|languages?|certifications?)( optional)? \d+$"
@@ -572,12 +523,6 @@ def is_page_chrome(question: str, value: str, required: bool = False) -> bool:
     if required or not is_empty(value):
         return False
     return q in WIDGET_TEXT or bool(SECTION_TOGGLE.match(q))
-
-
-class Redactor(Protocol):
-    def mask(self, text: str) -> str: ...
-
-    def mask_json(self, obj): ...
 
 
 class ReadbackError(RuntimeError):
@@ -765,7 +710,7 @@ def _lone_checkbox(members: list[dict]) -> bool:
 def normalize(raw: dict, sections: bool = False) -> tuple[ReadField, ...]:
     """Raw nodes from EXTRACT_JS (one entry per frame) -> ReadFields numbered p1.1, p1.2 ... in page order.
     `sections`: also keep each field's section and count the same question in the same section (the recorder's
-    identity, spec 4.3); without it the fields are slice 1's."""
+    identity); without it the fields follow page order."""
     return _read_fields(raw, sections)[0]
 
 
@@ -880,7 +825,7 @@ def page_state(raw: dict) -> PageState:
 @dataclass(frozen=True)
 class FinalPage:
     """The final page as read back: its fields, where the form stands, and the same read as a snapshot for the
-    recorder (slice 2a)."""
+    recorder."""
 
     fields: tuple[ReadField, ...]
     state: PageState
@@ -903,7 +848,7 @@ def _same_url(a: str, b: str) -> bool:
     return key(a) == key(b)
 
 
-same_url = _same_url  # /apply finds a held job's tab by its address the same way (spec section 10 item 100)
+same_url = _same_url  # /apply finds a held job's tab by its address the same way
 
 
 def _shared_segments(a: str, b: str) -> int:
@@ -991,87 +936,10 @@ def _extract(page) -> dict:
     return {"url": page.url, "frames": frames}
 
 
-def contact_paths(nodes, redactor: Redactor) -> list[str]:
-    """CSS paths of the smallest elements showing a contact value (CONTACT_JS nodes): an element is blacked out when
-    its text still holds a value after the text of its children that hold one is taken out."""
-    if not isinstance(nodes, list):
-        raise InvariantError("contact nodes must be a list")
-    for n in nodes:
-        if not (
-            isinstance(n, dict)
-            and isinstance(n.get("i"), int)
-            and isinstance(n.get("parent"), int)
-            and isinstance(n.get("path"), str)
-            and isinstance(n.get("text"), str)
-        ):
-            raise InvariantError("contact node must have an index, a parent, a path and a text")
-
-    def holds(text: str) -> bool:
-        return redactor.mask(text) != text
-
-    hit = [n for n in nodes if holds(n["text"])]
-    children: dict[int, list[str]] = {}
-    for n in hit:
-        children.setdefault(n["parent"], []).append(n["text"])
-    paths = []
-    for n in hit:
-        rest = n["text"]
-        for text in children.get(n["i"], []):
-            rest = rest.replace(text, " ", 1)
-        if holds(rest):
-            paths.append(n["path"])
-    return paths
-
-
-BLACK = (
-    "background: #000 !important; color: #000 !important; -webkit-text-fill-color: #000 !important;"
-    " border-color: #000 !important; text-shadow: none !important; caret-color: transparent !important;"
-)
-
-
-def blackout_css(paths: list[str]) -> str:
-    """A stylesheet painting the given elements, their contents and placeholders black. Styling the element itself
-    follows it wherever it is drawn: an overlay on the page cannot cover a modal <dialog>, which sits in the
-    browser's top layer above everything else."""
-    return "\n".join(f"{p}, {p} *, {p}::placeholder {{ {BLACK} }}" for p in paths)
-
-
 def serialize(page, hide=()) -> str:
     """The page's main frame as simplified HTML, with the fields at `hide` ((frame, path)) hidden (SERIALIZE_JS)."""
     paths = [path for frame, path in hide if frame == 0 and path]
     return page.main_frame.evaluate(SERIALIZE_JS, [paths, HIDDEN_TEXT])
-
-
-def _masked_screenshot(page, redactor: Redactor, hide=(), *, render_seconds: float) -> tuple[bytes | None, str]:
-    """A full-page screenshot with every element showing a contact value, and every field at `hide` ((frame, path)
-    of the fields matched to a contact entry), painted black for the shot only (Playwright adds the stylesheet for
-    the shot and takes it away; the page is left as it is), or None and why when that cannot be done (5.6)."""
-    if getattr(redactor, "sensitive_handoff", False):
-        return None, "email-code handoff: screenshot withheld"
-    try:
-        if any(frame != 0 for frame, _ in hide):
-            return None, "子框架里有对到联系方式的栏，涂不到"
-        paths = contact_paths(page.main_frame.evaluate(CONTACT_JS), redactor)
-        paths += [path for _, path in hide if path and path not in paths]
-        for frame in page.frames[1:]:
-            if contact_paths(frame.evaluate(CONTACT_JS), redactor):
-                return None, "子框架里有联系方式，涂不到"
-        if any(page.locator(path).count() != 1 for path in paths):  # the page changed under us
-            return None, "页面在截图前变了"
-        # A newly shown/scrolled top-layer dialog can have valid DOM geometry before
-        # Chromium has painted it. Cross a rendering opportunity without scrolling,
-        # focusing, changing the DOM, or replacing the existing full-page capture.
-        try:
-            ready = page.wait_for_function(
-                "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
-                timeout=render_seconds * 1000,
-            )
-            ready.dispose()
-        except Exception as exc:  # noqa: BLE001 - rendering failure is distinct from masking
-            return None, f"渲染未就绪（{type(exc).__name__}）"
-        return page.screenshot(full_page=True, style=blackout_css(paths) or None), ""
-    except Exception as exc:  # noqa: BLE001 - no blackout, no screenshot
-        return None, type(exc).__name__
 
 
 def _read_live(holder: dict, binding, target: dict, redactor: Redactor, sheet, expected, render_seconds) -> tuple:
@@ -1089,7 +957,7 @@ def _read_live(holder: dict, binding, target: dict, redactor: Redactor, sheet, e
             "<!-- withheld during email-code handoff -->"
             if getattr(redactor, "sensitive_handoff", False)
             else serialize(page, hide),
-            *_masked_screenshot(page, redactor, hide, render_seconds=render_seconds),
+            *screenshots.capture(page, redactor, hide, render_seconds=render_seconds),
         )
 
 
@@ -1098,10 +966,10 @@ READ_SECONDS = 120.0  # apply.watchdog.read_seconds, which the runners pass
 
 def _bounded(read, seconds: float, *args):
     """One Playwright read in its own thread (Playwright's sync API refuses to run inside the MCP server's asyncio
-    loop), for at most `seconds` (spec section 10 item 108). A page that never answers (a dialog left open, a renderer
+    loop), for at most `seconds`. A page that never answers (a dialog left open, a renderer
     that hangs) must not hold an apply step: on time out the driver this read started (noted by _playwright in the
     holder it gets first) is ended, which fails the hung call and frees its thread, and the read fails. No other
-    thread's driver is touched (review #6)."""
+    thread's driver is touched."""
     holder: dict = {}
     pool = ThreadPoolExecutor(max_workers=1)
     try:
@@ -1131,7 +999,7 @@ def _leave_dialog(dialog) -> None:
 def _default_downloads(browser) -> None:
     """Give downloads back to Chrome, right after connecting. Playwright's connect_over_cdp points the default
     context's downloads at its own artifacts folder (Browser.setDownloadBehavior allowAndName), so a file the user
-    downloads meanwhile would land there under a GUID name, hidden, and stay (form-fill decision 41)."""
+    downloads meanwhile would land there under a GUID name, hidden, and stay."""
     session = browser.new_browser_cdp_session()
     try:
         session.send("Browser.setDownloadBehavior", {"behavior": "default"})
@@ -1141,11 +1009,11 @@ def _default_downloads(browser) -> None:
 
 @contextmanager
 def _connected(holder: dict, binding, expected):
-    """A read-only connection to the applying Chrome for a glance at a tab. Every context gets a dialog listener that
-    does nothing first: Playwright dismisses the dialogs no one listens to (a confirm cancelled, a beforeunload
-    accepted), and a glance happens while the user or an agent may be answering one (form-fill decision 40; the
-    checkpoint service does the same). Downloads go back to Chrome's own. Leaving drops the connection; the browser
-    and its tabs stay."""
+    """Attach read-only and disconnect without closing the browser or its tabs.
+
+    Register a listener before reading. Otherwise Playwright may dismiss a dialog
+    that the user or the filling agent is answering. Chrome keeps control of downloads.
+    """
     with _playwright(holder) as p:
         browser = browser_session.connect(p, binding, expected=expected)
         for context in browser.contexts:
@@ -1155,8 +1023,8 @@ def _connected(holder: dict, binding, expected):
 
 
 class WatchReader:
-    """One read-only connection to the applying Chrome, kept for a whole watch of filled tabs (specs/open-answers.md
-    4.6 item 2; open-answers decision 8): a new driver and an attach to every tab on each read cost about a core for a
+    """One read-only connection to the applying Chrome, kept for a whole watch of filled tabs: a new driver and an
+    attach to every tab on each read cost about a core for a
     handful of tabs, one connection about a tenth of one. Playwright's sync API is thread-affine, so the reader lives
     in the thread that made it, which calls every method.
 
@@ -1279,8 +1147,8 @@ def _glance(holder: dict, binding, target: dict, expected) -> dict:
 
 def tab_state(binding, target: dict, seconds: float = READ_SECONDS, *, expected) -> PageState:
     """Where the page in one open tab stands, read only and without saving anything: /apply glances at a held job's
-    tab before resuming it, and a page saying the application was received means the user submitted it there (spec
-    section 10 item 100). At most `seconds`."""
+    tab before resuming it, and a page saying the application was received means the user submitted it there.
+    Wait at most `seconds`."""
     return page_state(_bounded(_glance, seconds, binding, target, expected))
 
 
@@ -1296,9 +1164,9 @@ def read_final_page(
     render_seconds: float = READ_SECONDS,
 ) -> FinalPage:
     """Read the job tab as it is and save page.html, screenshot.png and readback.json, masked by value and by column
-    (`sheet`: the answer sheet, for the fields matched to a contact entry; spec 5.6); contact values in the
+    (`sheet`: the answer sheet, for the fields matched to a contact entry); contact values in the
     screenshot are painted black. A screenshot that cannot be blacked out is not saved; screenshot-not-saved.txt
-    says so. Disconnects without closing the browser or the page. At most `seconds` (spec section 10 item 108)."""
+    says so. Disconnects without closing the browser or the page. At most `seconds`."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     raw, snap, html, shot, why = _bounded(
@@ -1309,10 +1177,12 @@ def read_final_page(
     fields = tuple(f.model_copy(update={"section": "", "occurrence": 1}) for f in fields)
     (out / "page.html").write_text(redactor.mask(simplify_html(html)), encoding="utf-8")
     if shot is None:
+        (out / "screenshot.png").unlink(missing_ok=True)
         reason = why if why.startswith("渲染未就绪") else f"打码失败（{why}）"
         (out / SCREENSHOT_NOTE).write_text(redactor.mask(f"截图未存：{reason}\n"), encoding="utf-8")
     else:
         (out / "screenshot.png").write_bytes(shot)
+        (out / SCREENSHOT_NOTE).unlink(missing_ok=True)
     dumped = [f.model_dump(mode="json") for f in fields]
     (out / "readback.json").write_text(_dump(redactor.mask_json(dumped)), encoding="utf-8")
     return FinalPage(fields, state, snap)

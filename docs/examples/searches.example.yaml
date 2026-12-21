@@ -15,6 +15,7 @@ location:                      # 可选：地点文字过滤。不写 accept_pat
   accept_patterns: ["CA", "California", "United States", "Remote"]
   reject_patterns: ["India"]
 exclude_titles: ["intern", "director"]     # 可选：标题含这些词的岗位不导入
+exclude_companies: ["Example Corp"]        # 可选：公司全名（不分大小写）在名单里的岗位不导入
 defaults:
   results_per_site: 100        # 每个站点每个搜索词最多取多少条（ApplyPilot 默认）
   hours_old: 72                # 只取多少小时内发布的

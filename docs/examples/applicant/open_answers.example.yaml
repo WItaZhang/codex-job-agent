@@ -1,5 +1,5 @@
 # 示例，内容都是编的（synthetic）：复制到 data/local/applicant/open_answers.yaml，再在 applicant.yaml 写
-# open_answers: open_answers.yaml（specs/open-answers.md）。不写这一行时，投递和填表都和原来一样。
+# open_answers: open_answers.yaml。不写这一行时，投递和填表都和原来一样。
 #
 # 这里放你已经定稿的开放题答案（"Why this role?"、"Tell us about yourself"、"Anything else?" 这类）。
 # 填表 agent 拿到 status: accepted 的条目，学你选哪些事实和动机、怎么措辞，再为每个岗位和每道题重新写；
@@ -18,7 +18,7 @@
 #   rejected      可选：你否掉的说法；agent 不用它们，也不用相似的说法
 #   notes         可选：你对这条的说明，会给 agent
 #   from          accepted 必填：这条出自你哪一次的消息或选择；选的写 choice …，自己写的写 own words …
-#                 （specs/open-answers.md 4.9）。从填好的标签页收进来的条目由代码写好这一行
+#                 。从填好的标签页收进来的条目由代码写好这一行
 #   added         可选：日期
 #
 # 不能写联系方式（邮箱、电话、地址、所在城市、个人链接）：代码按 profile.json 检查，写了就不开始投递。

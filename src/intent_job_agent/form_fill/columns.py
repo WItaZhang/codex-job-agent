@@ -1,4 +1,4 @@
-"""Masking by column (specs/form-fill.md 5.6, second way): a field whose question goes to a contact.* entry of the
+"""Masking by column: a field whose question goes to a contact.* entry of the
 answer sheet keeps only placeholders and place names in its value and options, whatever masking by value left;
 an old address or a personal site that profile.json does not hold is hidden too. Applied to every read before it
 is placed on a page or written, so the recording, state.json, the screenshots and the saved HTML never hold it."""

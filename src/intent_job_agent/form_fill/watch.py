@@ -1,5 +1,5 @@
-"""The passive look at kept tabs while code waits for the user (spec 4.10 item 10, section 10 item 119; specs/open-
-answers.md 4.6 item 2). One loop for both waits: the live re-run of the gate list waits at a gate in one tab, and the
+"""The passive look at kept tabs while code waits for the user. One loop for both waits: the live re-run of the gate
+list waits at a gate in one tab, and the
 watch of filled tabs waits for the applicant's final open answers in several.
 
 It only lists the applying Chrome's tabs (metadata, no page connection) and hands each kept tab that is still there

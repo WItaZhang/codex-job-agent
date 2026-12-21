@@ -1,4 +1,4 @@
-# 示例，值都是编的：复制到 data/local/applicant/answers.yaml 后逐条改成你自己的答案（specs/form-fill.md 2.3）。
+# 示例，值都是编的：复制到 data/local/applicant/answers.yaml 后逐条改成你自己的答案。
 # 每条的键写成 <类别>.<名称>，类别只能是：name、contact、work_auth、education、experience、availability、
 # compensation、location、eeo、screening。同一个键只能有一条。
 # 每条只能写 answer、from_profile、from_applicant 中的一个（经历段 kind: record 除外）。

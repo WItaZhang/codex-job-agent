@@ -1,4 +1,4 @@
-# 示例，值都是编的：复制到 data/local/form-fill/lists/ 下，改成你要填的岗位（specs/form-fill.md 2.1）。
+# 示例，值都是编的：复制到 data/local/form-fill/lists/ 下，改成你要填的岗位。
 # 有一条不对，整份清单都不运行：id 不能重复；url 必须是 https；resume 必须是 applicant.yaml 里的简历 id；
 # 求职信的 .txt 和同名 .pdf 都要存在。
 # 已经录制过、上次结论是"可以提交 / 检查后可提交 / 不能提交 / 可能已提交 / 不符合申请资格"，或者已下架、跳到了别的

@@ -1,5 +1,5 @@
 # SYNTHETIC 示例：复制到 data/local/intent.yaml 后按自己的情况修改，再让 agent 调用 initialize_intent。
-# 只能初始化一次；之后的修改都通过每日反馈和你的确认完成。冷启动（切片 3）完成后，这个文件会被取代。
+# 只能初始化一次。后续通过明确指令或每日反馈提出修改，选定方案后生效。
 synthetic: true
 intent:
   role:

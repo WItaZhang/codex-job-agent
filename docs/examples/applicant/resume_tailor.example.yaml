@@ -1,4 +1,4 @@
-# Resume tailoring settings (specs/resume-tailor.md). SYNTHETIC example: copy it next to your applicant.yaml (or into
+# Resume tailoring settings. SYNTHETIC example: copy it next to your applicant.yaml (or into
 # your own knowledge base), point applicant.yaml's resume_tailor at it, and give the resumes you want to tailor a tex.
 # Paths are relative to this file's folder, or absolute. Everything here is personal: keep it out of git.
 

@@ -7,12 +7,12 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from .applicant import company_key
-from .changes import apply_changes
+from .applications.applicant import company_key
 from .config import Settings
 from .domain import BOARD_SOURCES, IntentModel, InvariantError, Job, Label, Vocabulary
-from .proposals import Analysis, Proposal
-from .replay import evaluate, replay
+from .intent.changes import apply_changes
+from .intent.proposals import Analysis, Proposal
+from .intent.replay import evaluate, replay
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS cover_letters (job_id TEXT PRIMARY KEY, resume_id TEX
                                           pdf_path TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS apply_batches (id TEXT PRIMARY KEY, day TEXT NOT NULL, data TEXT NOT NULL,
                                           created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS apply_selections (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS dimension_requests (seq INTEGER PRIMARY KEY, text TEXT NOT NULL, label_id TEXT,
                                                created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS apply_attempts (seq INTEGER PRIMARY KEY, job_id TEXT NOT NULL, batch_id TEXT, phase TEXT,
@@ -69,7 +70,7 @@ CREATE TABLE IF NOT EXISTS form_fill_continuations (
 
 APPLICATION_STATUSES = ("pending", "applied", "skipped")  # what the user sets
 ATTEMPT_FIELDS = ("job_id", "batch_id", "phase", "mode", "via", "status", "reason", "run_id", "at")
-# A job held at a gate (spec section 10 item 97): where it stopped, its tab, which hold this is (1 or 2).
+# A job held at a gate: where it stopped, its tab, which hold this is (1 or 2).
 HOLD_FIELDS = (
     "batch_id",
     "phase",
@@ -84,10 +85,9 @@ HOLD_FIELDS = (
     "generation",
     "closed_by_runner",
 )
-# What the user's own attempt row says when the user decides a held job (spec section 10 item 104).
+# What the user's own attempt row says when the user decides a held job.
 HELD_BY_USER = {"applied": "applied", "skipped": "failed", "pending": "pending"}
-# What an application run reports: waiting = stopped before submit; held = stopped at a gate for the user (spec
-# section 10 item 97); pending = never reached the site.
+# Waiting stops before submission, held needs user action, pending never reached the site.
 RUN_STATUSES = ("applied", "waiting", "held", "failed", "pending")
 
 
@@ -120,7 +120,7 @@ class Store:
             with self._tx():
                 self.db.execute("ALTER TABLE apply_running ADD COLUMN execution_id TEXT")
         columns = {row["name"] for row in self.db.execute("PRAGMA table_info(applications)")}
-        if "note" not in columns:  # databases created before slice 6
+        if "note" not in columns:  # databases without application notes
             with self._tx():
                 self.db.execute("ALTER TABLE applications ADD COLUMN note TEXT")
 
@@ -154,7 +154,7 @@ class Store:
     def exclusive(self):
         """One write transaction taken at once (BEGIN IMMEDIATE): what is read inside it cannot change under it from
         another connection - another session's tool server, or a step's own thread - until it ends. The writes made
-        inside it join it (review #3)."""
+        inside it join it."""
         if self._depth:
             self._depth += 1
             try:
@@ -177,7 +177,7 @@ class Store:
     # --- jobs and labels (never touch the intent) ---------------------------------
 
     def add_job(self, job: Job) -> None:
-        """Store a new job, or rewrite a stored one in place: it keeps its place in storing order (spec §10 item 82)."""
+        """Store a new job, or rewrite a stored one in place: it keeps its place in storing order."""
         with self._tx():
             self.db.execute(
                 "INSERT INTO jobs (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data",
@@ -215,9 +215,7 @@ class Store:
         if job_id in self.shown_job_ids():
             raise InvariantError(f"Job {job_id} was already shown; fix its tags through a misread correction")
         if self.db.execute("SELECT 1 FROM tag_overrides WHERE job_id = ?", (job_id,)).fetchone():
-            raise InvariantError(
-                f"Job {job_id} has tags a misread correction set (spec section 10 item 83); fix them the same way"
-            )
+            raise InvariantError(f"Job {job_id} has tags a misread correction set; fix them the same way")
         job = self.job(job_id).model_copy(update={"tags": tags})
         with self._tx():
             self.db.execute("UPDATE jobs SET data = ? WHERE id = ?", (job.model_dump_json(), job_id))
@@ -265,7 +263,7 @@ class Store:
 
     def tag_revision(self) -> int:
         """Changes analyses depend on besides the intent version: backfilled tags of labelled jobs, and misread
-        fixes that reached a labelled job from another listing of its posting (spec section 10 item 83)."""
+        fixes that reached a labelled job from another listing of its posting."""
         backfilled = self.db.execute("SELECT COUNT(*) FROM backfills WHERE labelled = 1").fetchone()[0]
         rippled = self.db.execute(
             "SELECT COUNT(*) FROM decisions WHERE kind = 'tag_fix' AND json_extract(payload, '$.labelled') = 1"
@@ -294,7 +292,7 @@ class Store:
         return sorted(waiting, key=lambda job: len(job.description) < full)
 
     def untag(self, job_id: str) -> Job:
-        """Send a job not yet shown back to the tagging queue: it was tagged without its text (spec 2c item 18)."""
+        """Send a job not yet shown back to the tagging queue: it was tagged without its text."""
         if job_id in self.shown_job_ids():
             raise InvariantError(f"Job {job_id} was already shown; fix its tags through a misread correction")
         job = self.job(job_id).model_copy(update={"tags": []})
@@ -338,8 +336,7 @@ class Store:
         return row is not None and job.id in json.loads(row["job_ids"])
 
     def dropped_from_board(self, job: Job) -> bool:
-        """The board's latest successful fetch no longer lists the job, though an earlier one did
-        (specs/apply-liveness.md section 2)."""
+        """An earlier successful snapshot included the job and the latest one dropped it."""
         rows = self.db.execute(
             "SELECT job_ids FROM board_snapshots WHERE source = ? AND board = ? ORDER BY seq DESC",
             (job.source, job.board),
@@ -449,8 +446,8 @@ class Store:
 
     def set_application_status(self, job_ids: list[str], status: str, by_user: bool = False) -> None:
         """`by_user`: the user changed these jobs themselves (mark_applications): each one whose status changes gets
-        an attempt row (spec section 10 item 95), in the same transaction. A held job leaves its hold; the user's row
-        carries the hold's batch, and giving it up (skipped) is a failed attempt at its gate (item 104)."""
+        an attempt row, in the same transaction. A held job leaves its hold; the user's row
+        carries the hold's batch, and giving it up (skipped) is a failed attempt at its gate."""
         if status not in APPLICATION_STATUSES:
             raise InvariantError(f"Status must be one of {list(APPLICATION_STATUSES)}, not {status!r}")
         listed = self.applications()
@@ -479,8 +476,8 @@ class Store:
         self, job_id: str, status: str, note: str | None, attempt: dict | None = None, hold: dict | None = None
     ) -> None:
         """A run's result. `attempt` (batch_id, phase, mode, via, reason, run_id) also logs it as one attempt, in the
-        same transaction (spec section 10 item 95). A held result needs its `hold` (HOLD_FIELDS), kept in the same
-        transaction; any other result ends the job's hold (item 97)."""
+        same transaction. A held result needs its `hold` (HOLD_FIELDS), kept in the same
+        transaction; any other result ends the job's hold."""
         if status not in RUN_STATUSES:
             raise InvariantError(f"Run status must be one of {list(RUN_STATUSES)}, not {status!r}")
         if (status == "held") != (hold is not None):
@@ -507,7 +504,7 @@ class Store:
                 )
 
     def holds(self) -> list[dict]:
-        """The jobs held at a gate, oldest first (spec section 10 item 97)."""
+        """The jobs held at a gate, oldest first."""
         rows = self.db.execute("SELECT * FROM apply_holds ORDER BY held_at, rowid")
         return [{**dict(row), "resuming": bool(row["resuming"])} for row in rows]
 
@@ -515,7 +512,7 @@ class Store:
         return next((row for row in self.holds() if row["job_id"] == job_id), None)
 
     def update_hold(self, job_id: str, **fields) -> None:
-        """Change a held job's row on the list, and nothing else: no attempt row (spec section 10 items 116, 119).
+        """Change a held job's row on the list, and nothing else: no attempt row.
         A tab closed by code loses its id and generation (never taken over again) and keeps its address; a gate not
         cleared in time adds one to `times`."""
         unknown = set(fields) - set(HOLD_FIELDS)
@@ -528,7 +525,7 @@ class Store:
             )
 
     def set_resuming(self, job_ids: list[str], on: bool) -> None:
-        """Mark held jobs as being resumed, before their run starts (item 102): a mark left behind by a stopped
+        """Mark held jobs as being resumed, before their run starts: a mark left behind by a stopped
         server tells the next resume to check the tab first."""
         with self._tx():
             self.db.executemany(
@@ -560,13 +557,24 @@ class Store:
             )
 
     def delete_cover_letter(self, job_id: str) -> None:
-        """Forget a job's letter (its resume changed, specs/resume-tailor.md 3); the caller removes the files."""
+        """Forget a job's letter (its resume changed); the caller removes the files."""
         with self._tx():
             self.db.execute("DELETE FROM cover_letters WHERE job_id = ?", (job_id,))
 
     def cover_letter(self, job_id: str) -> dict | None:
         row = self.db.execute("SELECT resume_id FROM cover_letters WHERE job_id = ?", (job_id,)).fetchone()
         return dict(row) if row else None
+
+    def save_apply_selection(self, selection_id: str, data: dict) -> None:
+        """Append an ordered selection of job fingerprints, never a submission grant or application answers."""
+        with self._tx():
+            self.db.execute("INSERT INTO apply_selections VALUES (?, ?)", (selection_id, json.dumps(data)))
+
+    def apply_selection(self, selection_id: str) -> dict:
+        row = self.db.execute("SELECT data FROM apply_selections WHERE id = ?", (selection_id,)).fetchone()
+        if row is None:
+            raise InvariantError("selection_unknown: rebuild the scoped list")
+        return json.loads(row["data"])
 
     def save_apply_batch(self, batch_id: str, day: str, data: dict) -> None:
         with self._tx():
@@ -591,7 +599,7 @@ class Store:
         )
         return [(row["id"], phase) for row in rows for phase in ("review", "rest") if row[phase] == "running"]
 
-    # --- the apply step or resume in progress (spec section 10 item 111) ---------------------------------
+    # --- the apply step or resume in progress ---------------------------------
 
     def begin_activity(
         self,
@@ -626,7 +634,7 @@ class Store:
                         json.dumps(resume_jobs) if resume_jobs is not None else None,
                     ),
                 )
-                from . import open_answer_pairs
+                from .applications import open_answer_pairs
 
                 if not run_id.startswith(open_answer_pairs.WATCH_PREFIX):
                     execution = new_id("execution")
@@ -702,7 +710,7 @@ class Store:
             )
 
     def activity_agent(self, owner: tuple[int, str], pid: int, started: str | None) -> None:
-        """The agent `owner`'s step or resume started, by pid and start time (review #7)."""
+        """The agent `owner`'s step or resume started, by pid and start time."""
         with self._tx():
             self.db.execute(
                 "UPDATE apply_running SET agent_pid = ?, agent_started = ? WHERE owner_pid = ? AND owner_started = ?",
@@ -710,7 +718,7 @@ class Store:
             )
 
     def end_activity(self, owner: tuple[int, str], run_id: str | None = None, *, outcome: str = "unknown") -> None:
-        """`owner`'s step or resume is closed: only its own row goes (review #3). With `run_id`, only while the row is
+        """`owner`'s step or resume is closed: only its own row goes. With `run_id`, only while the row is
         that run's: a watch of open answers that ends late never removes the row of a run started after it."""
         with self._tx():
             row = self.activity()
@@ -812,7 +820,9 @@ class Store:
     def vocabulary(self) -> Vocabulary:
         row = self.db.execute("SELECT data FROM vocabulary ORDER BY seq DESC LIMIT 1").fetchone()
         if row is None:
-            raise InvariantError("Vocabulary has not been initialized; R1 supports synthetic test setup only")
+            raise InvariantError(
+                "Vocabulary has not been initialized. This workspace supports synthetic test setup only."
+            )
         return Vocabulary.model_validate_json(row["data"]).with_builtin()
 
     # --- analyses, proposals and decisions --------------------------------------------

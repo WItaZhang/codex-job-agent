@@ -4,9 +4,10 @@
 Hook mode (no arguments, PreToolUse JSON on stdin): refuses file edits that land on paths git does not
 ignore, git commands that move branches, commits, the index or the working tree, `uv add/remove/lock`, and
 shell writes (redirects, tee, rm/mv/cp/touch, sed -i) onto such paths, unless this session holds the lock
-of the checkout the change lands in. In development mode a checkout nobody has claimed takes no code changes. Fresh clones do not enable this mode. Commands
-that change what every checkout shares (push, branch, tag, worktree) and writes inside .git count as
-changes to the main checkout. Ignored paths (data/local/, logs/, .venv/ ...) stay writable for the daily
+of the checkout the change lands in. In development mode a checkout nobody has claimed takes no code changes.
+Fresh clones do not enable this mode. Commands that change what every checkout shares (push, branch,
+tag, worktree) and writes inside .git count as changes to the main checkout.
+Ignored paths (data/local/, logs/, .venv/ ...) stay writable for the daily
 sessions.
 
 Each lock lives in its checkout's own git dir (.git for the main checkout, .git/worktrees/<name> for a
@@ -30,8 +31,23 @@ LOCK_NAME = "code-owner"
 DEV_MODE = "code-owner-development"
 FILE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 GIT_ALWAYS = {
-    "add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "merge", "mv", "pull", "push",
-    "rebase", "reset", "restore", "revert", "rm", "switch",
+    "add",
+    "am",
+    "apply",
+    "checkout",
+    "cherry-pick",
+    "clean",
+    "commit",
+    "merge",
+    "mv",
+    "pull",
+    "push",
+    "rebase",
+    "reset",
+    "restore",
+    "revert",
+    "rm",
+    "switch",
 }
 GIT_GLOBAL_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 SHARED_GIT = {"push", "branch", "tag", "worktree"}  # shared by every checkout: counts as the main one
@@ -59,7 +75,9 @@ def git_paths(directory):
     try:
         out = subprocess.run(
             ["git", "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"],
-            cwd=directory, capture_output=True, text=True,
+            cwd=directory,
+            capture_output=True,
+            text=True,
         )
     except OSError:
         return None
@@ -167,7 +185,7 @@ def git_change(args):
         i += 2 if args[i] in GIT_GLOBAL_WITH_VALUE else 1
     if i >= len(args):
         return None
-    sub, rest = args[i], args[i + 1:]
+    sub, rest = args[i], args[i + 1 :]
     flags = {a for a in rest if a.startswith("-")}
     positional = [a for a in rest if not a.startswith("-")]
     if sub in GIT_ALWAYS:
@@ -177,10 +195,37 @@ def git_change(args):
     if sub == "worktree" and rest and rest[0] not in ("list",):
         return f"worktree {rest[0]}"
     if sub == "branch":
-        listing = {"-l", "--list", "-a", "--all", "-r", "--remotes", "--contains", "--no-contains",
-                   "--merged", "--no-merged", "--points-at", "--show-current"}
-        moving = {"-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy", "-f", "--force",
-                  "-u", "--set-upstream-to", "--unset-upstream", "--edit-description"}
+        listing = {
+            "-l",
+            "--list",
+            "-a",
+            "--all",
+            "-r",
+            "--remotes",
+            "--contains",
+            "--no-contains",
+            "--merged",
+            "--no-merged",
+            "--points-at",
+            "--show-current",
+        }
+        moving = {
+            "-d",
+            "-D",
+            "--delete",
+            "-m",
+            "-M",
+            "--move",
+            "-c",
+            "-C",
+            "--copy",
+            "-f",
+            "--force",
+            "-u",
+            "--set-upstream-to",
+            "--unset-upstream",
+            "--edit-description",
+        }
         if flags & moving or (positional and not flags & listing):
             return sub
     if sub == "tag":
@@ -239,7 +284,7 @@ def bash_changes(command, cwd, common):
         start = _command_start(words)
         if start >= len(words):
             continue
-        name, rest = os.path.basename(words[start]), words[start + 1:]
+        name, rest = os.path.basename(words[start]), words[start + 1 :]
         args = [a for a in rest if a and not a.startswith("-")]
         if name == "cd":
             cwd = str((Path(cwd) / os.path.expanduser(args[0] if args else "~")).resolve())
@@ -296,8 +341,9 @@ def refusal(change, git_dir, common, lock):
 
 def development_enabled(common):
     """Local-only opt-in; an existing lock also identifies a legacy managed repository."""
-    return any((directory / DEV_MODE).exists() or (directory / LOCK_NAME).exists()
-               for directory, _ in checkouts(common))
+    return any(
+        (directory / DEV_MODE).exists() or (directory / LOCK_NAME).exists() for directory, _ in checkouts(common)
+    )
 
 
 def hook():
@@ -334,7 +380,7 @@ def status_lines(common, current):
     for git_dir, tree in checkouts(common):
         head_file = git_dir / "HEAD"
         head = head_file.read_text(encoding="utf-8").strip() if head_file.is_file() else ""
-        branch = head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else head[:12] or "?"
+        branch = head[len("ref: refs/heads/") :] if head.startswith("ref: refs/heads/") else head[:12] or "?"
         lock = read_lock(git_dir)
         if lock and lock["session"]:
             mine = "（就是本会话）" if lock["session"] == me else ""

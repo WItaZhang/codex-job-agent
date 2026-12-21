@@ -1,4 +1,4 @@
-"""The recording folder (specs/form-fill.md 4.1, 4.3, 5.6, 6.2, 6.5; slice-2a plan section 1).
+"""The recording folder.
 
     recordings/<recording id>/
       meta.json                 address, company, title, platform, pages, what it can retest, the last conclusion
@@ -36,7 +36,7 @@ OWN_KINDS = ("email", "phone", "address", "postal_code", "url", "password")
 TRACKING = re.compile(
     r"^(utm_.*|gh_src|gh_jid_src|lever-source|lever-origin|source|src|ref|refid|trackingid|trk.*)$", re.I
 )
-# Conclusions after which a job is not visited again unless the list says revisit: true (spec 4.1). A form that
+# Conclusions after which a job is not visited again unless the list says revisit: true. A form that
 # could not be filled because of a gate, a login, a missing answer, a broken page, a stuck agent or a lost tab is.
 DONE = ("ok", "check_then_submit", "do_not_submit", "maybe_submitted", "not_eligible")
 DONE_REASONS = ("expired", "wrong_job", "email_only", "already_applied")
@@ -49,7 +49,7 @@ TEXT_TYPES = re.compile(
 )
 
 
-# --- recording ids (spec 6.2) -----------------------------------------------------------------------------------
+# --- recording ids -----------------------------------------------------------------------------------
 
 
 def _slug(text: str) -> str:
@@ -119,7 +119,7 @@ def _known(kind: str, host: str, path: list[str], query: dict) -> str | None:
     return None
 
 
-# --- another real visit? (spec 4.1, 6.5) ------------------------------------------------------------------------
+# --- another real visit? ------------------------------------------------------------------------
 
 
 def _read_json(path: Path, default=None):
@@ -135,7 +135,7 @@ def _write_json(path: Path, data) -> None:
 
 
 def note_conclusion(rec_dir: Path, run_id: str, conclusion: str, reason: str | None) -> None:
-    """The last run's conclusion in the recording's meta.json (spec 4.1). The report of an older run of the same
+    """The last run's conclusion in the recording's meta.json. The report of an older run of the same
     recording, made again later, does not change it."""
     meta = _read_json(Path(rec_dir) / META_FILE, {}) or {}
     runs = meta.get("runs") or []
@@ -147,7 +147,7 @@ def note_conclusion(rec_dir: Path, run_id: str, conclusion: str, reason: str | N
 
 def needs_visit(rec_dir: Path, revisit: bool) -> tuple[bool, dict | None]:
     """(whether the job needs a real visit, the recording's last run). A job is not visited again when its last
-    conclusion says the form was filled or will never be (spec 4.1), unless the list says revisit: true."""
+    conclusion says the form was filled or will never be, unless the list says revisit: true."""
     meta = _read_json(Path(rec_dir) / META_FILE)
     last = meta.get("last") if isinstance(meta, dict) else None
     if not isinstance(last, dict):
@@ -183,7 +183,7 @@ def plan_visit(rec_dir: Path, entry) -> tuple[str, dict | None]:
     return "blocked", prior
 
 
-# --- network records (spec 6.2) ---------------------------------------------------------------------------------
+# --- network records ---------------------------------------------------------------------------------
 
 
 def request_entry(method: str, url: str) -> str:
@@ -220,7 +220,7 @@ def network_entry(event: dict, redactor: Redactor) -> tuple[dict | None, bool]:
     return entry, False
 
 
-# --- MHTML (spec 5.6) -------------------------------------------------------------------------------------------
+# --- MHTML -------------------------------------------------------------------------------------------
 
 _BOUNDARY = re.compile(r'boundary="?([^";\r\n]+)"?', re.I)
 
@@ -376,7 +376,7 @@ class RecordingStore:
             runs=runs,
         )
         meta.setdefault("pages", 0)
-        meta.setdefault("replay_capability", "check_only")  # slice 2b's self-check decides "fill"
+        meta.setdefault("replay_capability", "check_only")
         meta.setdefault("self_check", None)
         if job_id is not None:
             meta["last_job_id"] = job_id
@@ -417,7 +417,7 @@ class RecordingStore:
         self._flag("signed_in")
 
     def note_received(self, text: str, url: str) -> None:
-        """A read showed "application received" (spec 5.6): kept for the report's first line."""
+        """A read showed "application received": kept for the report's first line."""
         if not self._state.get("received"):
             self._state["received"] = {"text": self.redactor.mask(text)[:200], "url": self.redactor.mask(url)}
             self._write_state()
@@ -461,7 +461,7 @@ class RecordingStore:
 
     def _save_blank(self, obs: Observation, capture: Capture | None) -> None:
         """The page's values at blank (this run's prefill), and its blank form. A blank form an earlier visit saved
-        with the same structure stands: a later visit only adds its own fills/ (spec 6.2)."""
+        with the same structure stands: a later visit only adds its own fills/."""
         n = obs.page
         prefilled = self.fill_dir / f"p{n}.prefilled.json"
         if prefilled.is_file():  # the agent came back to a page it has seen: its first blank read stands
@@ -503,7 +503,7 @@ class RecordingStore:
 
     def _pick_form_dir(self, n: int, fields: list) -> None:
         """form/ unless an earlier visit saved another structure for this page there: then the first form-v<k>/
-        that is free for it or holds the same structure (spec 6.2)."""
+        that is free for it or holds the same structure."""
         if self.form_dir.name != "form":
             return
         k, folder = 1, self.rec_dir / "form"
@@ -564,7 +564,7 @@ class RecordingStore:
 
 def finish_network(store: RecordingStore) -> bool:
     """Keep the first page's network record as network.json in this run's form folder only for a signed-out
-    single-page form: one page, no password field, no response with the applicant's contact details (spec 6.2). A
+    single-page form: one page, no password field, no response with the applicant's contact details. A
     network.json an earlier visit left there stands. Returns whether the form folder now has one from such a run."""
     recorder = store.load_recorder()
     network = store._state.get("network", {})
@@ -591,7 +591,7 @@ def finish_meta(store: RecordingStore) -> None:
     _write_json(store.rec_dir / META_FILE, meta)
 
 
-# --- reading a run back (spec 4.3, 5.3) -------------------------------------------------------------------------
+# --- reading a run back -------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)

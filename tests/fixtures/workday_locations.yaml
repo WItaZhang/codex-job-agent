@@ -1,7 +1,5 @@
-# SYNTHETIC samples A1-A10: how pre-tagging reads a stored location (spec section 10 item 31; spec.decisions.md
-# decisions 3 and 4). Written in the formats Workday employers use; no real posting is copied. `tags` are the
-# location and work_mode pre-tags; `confident` the dimensions read with confidence. A2 and A10 are the two
-# samples decision 3 recorded; the others were redrafted on 2026-10-20 from the formats item 31 lists.
+# SYNTHETIC samples A1-A10 use Workday location formats. No real posting is copied.
+# tags are the location and work_mode pre-tags, confident lists dimensions read with confidence.
 synthetic: true
 samples:
   A1:  # country first, state then city

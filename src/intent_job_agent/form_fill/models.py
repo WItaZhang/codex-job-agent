@@ -1,4 +1,4 @@
-"""Form-fill module: core types (specs/form-fill.md; slice-1 plan, section 4)."""
+"""Form-fill module: core types."""
 
 from typing import Literal
 
@@ -77,8 +77,8 @@ class ChecklistItem(_Model):
 
 class ReadField(_Model):
     """One value read back from a page. `origin` is a form control or a question/value pair shown as text (a review
-    page). `id` is p<page>.<n>: slice 1 numbers the final page in page order; the recorder (slice 2a) keeps each
-    field's number for good (spec 4.3). `section` is the nearest heading above the field and `occurrence` counts the
+    page). `id` is p<page>.<n>: the final read uses page order, while the recorder keeps each
+    field's number for good. `section` is the nearest heading above the field and `occurrence` counts the
     same question in the same section; `appeared_after` names the field just above one that appeared later."""
 
     id: str
@@ -94,7 +94,7 @@ class ReadField(_Model):
 
 
 class PageState(_Model):
-    """Where the form on the final page stands (slice-1 check 4): the visible buttons that would still send it or move
+    """Where the form on the final page stands: the visible buttons that would still send it or move
     it on (as shown), and the text saying the application was received, if any."""
 
     actions: tuple[str, ...] = ()
@@ -107,11 +107,10 @@ class PageState(_Model):
 
 Result = Literal["correct", "wrong", "no_answer", "ambiguous", "not_reviewed", "unreadable"]
 Severity = Literal["fact", "guess", "missing", "format", "none"]
-# Where a page's values come from (spec 4.3): its last checkpoint("filled"), the background read before the page was
+# Where a page's values come from: its last checkpoint("filled"), the background read before the page was
 # left, the read after the filling agent quit (the page it ended on), or nothing at all.
 ReadFrom = Literal["filled", "auto", "final", "unrecorded"]
-# Slice 2a's sources (spec 5.3): page prefill told by code, no blank read to tell it from, or not declared (the
-# filling agent's declarations come with slice 2c).
+# Compare to the blank page to tell prefilled values from those of unknown origin.
 Source = Literal["prefilled", "unrecorded", "undeclared"]
 
 
@@ -150,7 +149,7 @@ Conclusion = Literal[
 
 
 class JobReport(_Model):
-    """One job's report (specs/form-fill.md 3.2; slice-1 plan section 1). `not_filled_reason` says why a form was
+    """One job's report. `not_filled_reason` says why a form was
     not filled up to the final submit button (gate, needs_answer, stuck, page_error ...)."""
 
     job_id: str

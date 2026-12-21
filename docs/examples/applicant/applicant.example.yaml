@@ -1,4 +1,4 @@
-# Applicant files for /apply (spec 4.10). Copy to data/local/applicant/applicant.yaml (git-ignored).
+# Applicant files for /apply. Copy to data/local/applicant/applicant.yaml (git-ignored).
 # Paths are relative to that folder, or absolute (for example a personal knowledge base elsewhere).
 
 profile: profile.json             # ApplyPilot's format: see profile.example.json. Contact details, work
@@ -14,7 +14,7 @@ resumes:                          # one or more; the text file is what cover let
 
 resume_selection: null            # optional: a file with your own rules for choosing a resume
 resume_tailor: null               # optional: resume tailoring settings, e.g. resume_tailor.yaml (see
-                                  # resume_tailor.example.yaml and specs/resume-tailor.md). Empty: no tailoring.
+                                  # resume_tailor.example.yaml). Empty: no tailoring.
 cover_letter_skill: null          # optional: your own cover-letter skill folder (with SKILL.md); otherwise the
                                   # project's general skill in .claude/skills/cover-letter is used
 cover_letter_context: []          # optional: other files your skill needs, given to the writer read-only
@@ -31,6 +31,8 @@ relocation: null                  # optional: the answer to relocation questions
 chrome_user_data_dir: null        # optional: your own separate Chrome data folder, used for applying and for your
                                   # everyday browsing of that account (docs/usage.md). Not Chrome's default folder.
                                   # Empty: a dedicated empty profile in data/local/browser.
+
+chrome_attach_only: false         # true: only connect after explicit chrome --adopt-existing WS --pid PID; never launch
 
 open_answers: null                # optional: your open-answer bank, e.g. open_answers.yaml (see
                                   # open_answers.example.yaml). Its accepted answers show the filling agent how you

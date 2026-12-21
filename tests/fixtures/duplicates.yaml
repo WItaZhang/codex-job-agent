@@ -1,4 +1,4 @@
-# SYNTHETIC — 切片 5b 的样例（plan.md 切片 5b 第 3 节）。公司、岗位、链接和正文都是编的，
+# SYNTHETIC — 跨招聘板去重样例。公司、岗位、链接和正文都是编的，
 # 形状照 2026-10-14 那一批里同一个岗位从不同网站来了几条的真实情况：
 #   acme  ← Stripe：LinkedIn 上三个城市各一条，正文相同
 #   beta  ← Handshake：Indeed、LinkedIn（正文截断）、ZipRecruiter（多一个标题行）
@@ -8,7 +8,7 @@
 #   nocomp ← Talent.com：公司名为空
 #   acme-glassdoor、eta ← Glassdoor：没有正文（库里存的是字符串 "None"），只能按地点判断
 # 正文由 paragraphs 拼接；cut 只保留前 N 个词，heading 加在最前面；raw 直接给出存下来的正文。
-# 切片 5c 的样例（plan.md 切片 5c 第 3 节，样例 20–31）在 listings_5c / postings_5c 里：同样是编的，形状照
+# 每日推荐去重样例在 daily_listings / daily_postings 里：同样是编的，形状照
 # 2026-10-15 在真实数据只读副本上看到的情况（括号里是对应的真实公司）。为了让代码认出招聘系统，链接用招聘系统
 # 真实的格式（jobs.lever.co、smartrecruiters 等），只是字符串，测试不会打开它们。tags 是完整的标签（地点、company）；
 # application_url 是招聘网站抓取时记下的投递链接；append 加在正文最后。
@@ -259,8 +259,8 @@ postings:
   - [eta-1, eta-2]
   - [eta-3]
 
-# 切片 5c 的样例 20–31（plan.md 切片 5c 第 3 节）
-listings_5c:
+# 每日推荐去重样例 20–31
+daily_listings:
   # 20（照 Zoox、Meta）：官网 Lever 上福斯特城一条；Indeed 西雅图一条，投递链接是跳转包装；ZipRecruiter 多伦多一条，
   # 链接多了 lever-source 和 /apply，大小写也不同。正文一样，但官网那条写了城市，只有链接能把三条连起来（也跨国家）。
   - {id: iota-lever, source: lever, board: iota, company: Iota Motion, title: "Machine Learning Engineer, Sensor Simulation",
@@ -394,7 +394,7 @@ listings_5c:
      url: "https://www.indeed.example/viewjob?jk=c004", text: [role_chi_other], tags: [location.us.bay_area],
      application_url: "https://grnh.se/6ac62ehp1us"}
 
-postings_5c:
+daily_postings:
   - [iota-lever, iota-indeed, iota-zip]
   - [kappa-atl]
   - [kappa-dal]

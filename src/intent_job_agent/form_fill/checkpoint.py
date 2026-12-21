@@ -1,11 +1,11 @@
-"""The checkpoint service (specs/form-fill.md 4.2, 4.3, 6.2; slice-2a plan section 1). It never submits.
+"""The checkpoint service. It never submits.
 
     python -P -m intent_job_agent.form_fill.checkpoint <checkpoint.json>
 
 A stdio MCP server the filling agent's Claude Code starts next to Playwright MCP; it ends with the agent. It offers
 one tool, checkpoint(stage, url, open_answers): "blank" records the page before it is filled and returns its field
 numbers, "filled" reads it back, and `open_answers` (with "filled") names the fields where the agent wrote an answer
-to an open question, recorded as drafts from this read (specs/open-answers.md 4.6). Between calls it reads the job's
+to an open question, recorded as drafts from this read. Between calls it reads the job's
 tabs every interval (the background read that stands in for a missing "filled") and records the first page's network
 responses. It only reads the pages: it never clicks, types, navigates or closes anything.
 
@@ -27,10 +27,11 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from .. import browser_session, open_answer_pairs
-from ..open_answer_pairs import Draft, Mark
-from ..open_answers import QUESTION_TYPES
-from . import continuation, readback
+from ..applications import open_answer_pairs
+from ..applications.open_answer_pairs import Draft, Mark
+from ..applications.open_answers import QUESTION_TYPES
+from ..browser import browser_session
+from . import continuation, readback, screenshots
 from .columns import is_contact
 from .models import AnswerEntry
 from .recorder import url_key
@@ -78,7 +79,7 @@ class Config(BaseModel):
     binding: dict
     root: str
     db_path: str
-    browser_profile: str  # the profile the binding must be on: dedicated, or the applicant's own (decision 33)
+    browser_profile: str  # the profile the binding must be on: dedicated, or the applicant's own
     before: list[str]
     resume_tab: str | None = None
     recordings_dir: str
@@ -132,7 +133,7 @@ class Session:
     fetch_bodies(), sequence() and idle() (LiveBrowser, or a fake in tests). Single-threaded: Worker calls it from
     its own thread.
 
-    The job's tabs (spec 4.3): never one open before the run. Until the agent's first checkpoint, a new tab whose
+    The job's tabs: never one open before the run. Until the agent's first checkpoint, a new tab whose
     navigation went to the job's own host; then the tabs the agent's checkpoints point at; and every tab those open
     (CDP openerId). A tab the user opens meanwhile is none of these, and is never read."""
 
@@ -151,7 +152,7 @@ class Session:
         self.job_host = (urlsplit(config.url).hostname or "").lower()
         self.family: list[str] = [config.resume_tab] if config.resume_tab else []
         self.anchored = bool(config.resume_tab)
-        self.cut: int | None = None  # requests from here on are past the first page's load (spec 6.2)
+        self.cut: int | None = None  # requests from here on are past the first page's load
         self.last_tab: str | None = None
 
     # tabs
@@ -322,7 +323,7 @@ class Session:
         return done("recorded", "\n".join(lines), **more)
 
     def _open_answers(self, obs, marks: list[Mark]) -> str:
-        """The marked fields of this filled read as drafts (specs/open-answers.md 4.6 item 1): the question and the
+        """The marked fields of this filled read as drafts: the question and the
         value from this read, already masked; a field marked again (the agent came back to the page) keeps the newer
         value. What is not recorded is said by field number and why, never with a value."""
         fields = {f.id: f for f in obs.fields}
@@ -369,7 +370,7 @@ class Session:
         )
 
     def poll(self) -> None:
-        """Read every job tab once (the background read, spec 4.2); errors leave the read out."""
+        """Read every job tab once (the background read); errors leave the read out."""
         pages = self._pages()
         family = self._drain(pages)
         seen = False
@@ -622,7 +623,7 @@ class LiveBrowser:
                 mhtml_why="email-code handoff",
             )
         page = self._page(tab)
-        shot, why = readback._masked_screenshot(page, self.redactor, hide, render_seconds=self.render_seconds)
+        shot, why = screenshots.capture(page, self.redactor, hide, render_seconds=self.render_seconds)
         snapshot = None
         if mhtml:
             try:

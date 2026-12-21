@@ -1,5 +1,5 @@
-"""tectonic compiles a version; poppler counts pages, draws the first page and extracts text (specs/resume-tailor.md
-section 4, decision 8). Build files stay in a temporary folder."""
+"""tectonic compiles a version; poppler counts pages, draws the first page and extracts text. Build files stay in a
+temporary folder."""
 
 import re
 import shutil

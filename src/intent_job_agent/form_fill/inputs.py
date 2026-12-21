@@ -1,7 +1,7 @@
-"""Read and check the form-fill inputs (specs/form-fill.md 2.1, 2.3, 2.4): the job list, answers.yaml and
+"""Read and check the form-fill inputs: the job list, answers.yaml and
 checklist.yaml. Every problem in a file is collected and reported together in one InvariantError.
 
-profile.json is only walked for the paths of its fields (4.1); its values are never returned, logged or put in an
+profile.json is only walked for the paths of its fields; its values are never returned, logged or put in an
 error message. Error messages about answers.yaml never echo values either (a contact value written by mistake must
 not leak into a log).
 """
@@ -109,7 +109,7 @@ def _validate(model: type[BaseModel], raw: dict, prefix: str, problems: list[str
         return None
 
 
-# --- job list (2.1) ---------------------------------------------------------------------------------------------
+# --- job list ---------------------------------------------------------------------------------------------
 
 
 def load_list(path: Path, resume_ids: set[str]) -> JobList:
@@ -166,7 +166,7 @@ def _letter(list_path: Path, value: str, where: str, problems: list[str]) -> str
     return str(letter)
 
 
-# --- answers.yaml (2.3) -----------------------------------------------------------------------------------------
+# --- answers.yaml -----------------------------------------------------------------------------------------
 
 
 def load_answers(path: Path, profile_fields: set[str], applicant_fields: set[str]) -> dict[str, AnswerEntry]:
@@ -380,7 +380,7 @@ def _find_cycle(node: str, trail: list[str], graph: dict, reported: set, problem
             _find_cycle(target, [*trail, target], graph, reported, problems)
 
 
-# --- checklist.yaml (2.4) ---------------------------------------------------------------------------------------
+# --- checklist.yaml ---------------------------------------------------------------------------------------
 
 
 def load_checklist(path: Path) -> tuple[ChecklistItem, ...]:
@@ -414,7 +414,7 @@ def load_checklist(path: Path) -> tuple[ChecklistItem, ...]:
     return tuple(items)
 
 
-# --- profile.json (4.1) -----------------------------------------------------------------------------------------
+# --- profile.json -----------------------------------------------------------------------------------------
 
 
 def profile_field_paths(profile_path: Path) -> set[str]:

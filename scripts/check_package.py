@@ -19,16 +19,21 @@ import asyncio, json, os, subprocess, sys
 from pathlib import Path
 import yaml
 import intent_job_agent
+from intent_job_agent.shortlist import ranking_html
 from intent_job_agent.resources import default_config, letter_skill
+from intent_job_agent.network_experience import Guard
 from intent_job_agent.workspace import initialize, load_workspace
 from intent_job_agent.store import Store
-from intent_job_agent.tools import Toolbox
+from intent_job_agent.tools import SCHEDULED_TOOLS, TOOL_TIERS, Toolbox
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 base = Path.cwd()
 assert Path(intent_job_agent.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
 assert default_config().is_file()
+assert Guard.local(base / "synthetic-events").report()["sites"] == []
+ranking_html.write(base / 'ranking.html', '2026-01-01', [], {})
+assert '岗位总榜' in (base / 'ranking.html').read_text(encoding='utf-8')
 assert (letter_skill() / 'references/structure.md').is_file()
 a, b = base / 'workspace-a', base / 'workspace-b'
 console_dir = Path(sys.prefix) / ('Scripts' if os.name == 'nt' else 'bin')
@@ -41,7 +46,7 @@ missing = subprocess.run([str(server_cli),'--workspace',str(base / 'missing')],c
 assert missing.returncode == 2 and 'intent-job-agent init' in missing.stderr
 assert 'Traceback' not in missing.stderr and not (base / 'missing').exists()
 settings = load_workspace(a)
-# R2b S1: installed defaults remain the unique source, including old snapshots.
+# Installed defaults remain the unique source, including old snapshots.
 from intent_job_agent.config import Settings
 from intent_job_agent.runtime.config import effective_runtime
 from intent_job_agent.runtime.provider import Runtime
@@ -91,10 +96,10 @@ async def handshake(profile):
     async with stdio_client(params) as (read,write):
         async with ClientSession(read,write) as session:
             await session.initialize()
-            names = {t.name for t in (await session.list_tools()).tools}
+            names = sorted(t.name for t in (await session.list_tools()).tools)
+            assert names == sorted(TOOL_TIERS if profile == 'full' else SCHEDULED_TOOLS)
             assert 'discover_jobs' in names
             if profile == 'full':
-                assert len(names) == 68
                 assert {"get_tailor_setup", "start_tailor_run", "adopt_tailored_resume"} <= set(names)
             # Refusal path only: no website is visited, also for scheduled profile.
             for tool,args in [('discover_jobs',{}),('fetch_boards',{}),
@@ -120,7 +125,7 @@ report = subprocess.run([sys.executable,'-I','-m','intent_job_agent.form_fill.cl
 assert report.returncode == 0, report.stderr
 assert (job.parent / 'summary.md').exists()
 assert not (b / 'form-fill').exists()
-print(json.dumps({'installed':True,'tools':68,'profiles':['full','scheduled'],
+print(json.dumps({'installed':True,'tools':len(TOOL_TIERS),'profiles':['full','scheduled'],
     'resource_closure':True,'cwd_independent':True,'form_fill_missing_run':True}))
 """
 
@@ -146,7 +151,7 @@ def main():
     args = parser.parse_args()
     source = args.source.resolve()
     env = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONHOME"}}
-    with tempfile.TemporaryDirectory(prefix="r1-synthetic-package-") as folder:
+    with tempfile.TemporaryDirectory(prefix="synthetic-package-") as folder:
         root = Path(folder)
         artifacts = root / "direct"
         run(["uv", "build", "--wheel", "--out-dir", artifacts], source, env)
@@ -161,7 +166,10 @@ def main():
         rebuilt = root / "rebuilt"
         run(["uv", "build", "--wheel", "--out-dir", rebuilt], unpacked, env)
         second = next(rebuilt.glob("*.whl"))
-        expected = {"intent_job_agent_data/default.yaml": source / "configs/default.yaml"}
+        expected = {
+            f"intent_job_agent_data/{name}": source / "configs" / name
+            for name in ("default.yaml", "network-experience.yaml")
+        }
         for file in (source / ".claude/skills/cover-letter").rglob("*.md"):
             name = file.relative_to(source / ".claude/skills/cover-letter")
             expected[f"intent_job_agent_data/cover-letter/{name}"] = file

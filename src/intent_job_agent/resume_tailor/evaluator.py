@@ -1,6 +1,6 @@
-"""The isolated evaluator (specs/resume-tailor.md section 5): a fresh CLI process in a new temporary folder outside
+"""The isolated evaluator: a fresh CLI process in a new temporary folder outside
 every repository, holding only this round's redacted resume and the rubric. Its context is checked once per CLI
-version by a probe (5.4 item 2). Only Claude is implemented; Codex waits for slice 3 (decision 7)."""
+version by a probe. Only Claude is implemented."""
 
 import json
 import os
@@ -143,7 +143,7 @@ class ClaudeHost:
         return data["result"], record
 
     def probe(self) -> dict:
-        """Isolation probe (5.4 item 2): canaries in the parent folder and in a sibling folder must not reach the
+        """Isolation probe: canaries in the parent folder and in a sibling folder must not reach the
         evaluator, and it may only have the Read tool. The listed context blocks are kept as evidence only: a
         model's account of its own context is not reliable enough for code to judge."""
         base = fresh_folder("resume-tailor-probe-")

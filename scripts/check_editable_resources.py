@@ -9,9 +9,10 @@ from pathlib import Path
 
 CHECK = """
 from pathlib import Path
-from intent_job_agent.resources import default_config, letter_skill
+from intent_job_agent.resources import default_config, letter_skill, network_policy
 source = Path.cwd()
 assert default_config().read_bytes() == (source / 'configs/default.yaml').read_bytes()
+assert network_policy().read_bytes() == (source / 'configs/network-experience.yaml').read_bytes()
 a = source / '.claude/skills/cover-letter'
 b = letter_skill()
 def contents(root):
@@ -27,6 +28,7 @@ def main():
         for name in (
             "src",
             "configs/default.yaml",
+            "configs/network-experience.yaml",
             ".claude/skills/cover-letter",
             "pyproject.toml",
             "uv.lock",
@@ -52,9 +54,10 @@ def main():
             subprocess.run(["uv", "run", "--locked", "python", "-c", CHECK], cwd=root, env=env, check=True)
 
         check()
-        config = root / "configs/default.yaml"
-        config.write_text(config.read_text() + "\n# synthetic changed resource\n")
-        check()
+        for name in ("default.yaml", "network-experience.yaml"):
+            config = root / "configs" / name
+            config.write_text(config.read_text() + "\n# synthetic changed resource\n")
+            check()
         ref = root / ".claude/skills/cover-letter/references/structure.md"
         ref.write_text(ref.read_text() + "\nSynthetic editable probe.\n")
         check(sync=True)
@@ -68,6 +71,7 @@ def main():
                 {
                     "editable_resource_changes": [
                         "config modified",
+                        "network policy modified",
                         "reference modified",
                         "reference added",
                         "reference deleted",

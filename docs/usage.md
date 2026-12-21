@@ -1,270 +1,234 @@
 # 使用与配置指南
 
-[返回产品首页](../README.md) · 本文包含完整配置、投递规则、故障处理和开发说明。
-
-默认每天最多展示 7 个推荐岗位和 3 个探索岗位。你在对话里给每个岗位打 label（想投 / 不想投 / 读错了），
-agent 分析哪里没对上，给出几个修改选项；用户或授权协调者选择方案后，系统才精确修改你的求职意图里对应的那一条。
-
-需求和规则见 [spec.md](../spec.md)，开发约定见 [CLAUDE.md](../CLAUDE.md)。
-
-这是在 Codex 或 Claude Code 中运行的源码项目。先配置自己的求职意图，再使用发现、推荐和清单功能；投递需要另外准备资料与程序。每位用户须在自己的宿主明确授权业务范围，作者的开发委托不会随 clone 传给你。
+[项目首页](../README.md) · [首次设置](#首次设置) · [找岗位](#岗位从哪里来) · [维护清单](#清单与榜单) · [填网申](#投递) · [恢复](#恢复或报告被拒绝时) · [升级](#升级)
 
 ## 首次设置
 
-请按 [README 的快速开始](../README.md#快速开始)完成安装、工具连接检查、配置摘要核对与意图初始化。初次使用不需要先运行推荐命令，也不要直接沿用示例偏好。
+先按[快速开始](../README.md#快速开始)安装依赖。只看推荐和清单时，准备好下面两份配置就能开始。需要填写申请时再准备个人资料。
 
-宿主助手可以根据你提供的需求协助编写配置；现有初始化工具读取 `data/local/intent.yaml`，并将意图保存到数据库。搜索配置 `data/local/searches.yaml` 单独决定抓取范围。初始化完成后，修改初始文件不会自动更新数据库中的偏好。
+### 连接项目工具
 
-这里使用项目提供的显式 `--config configs/default.yaml` 源码入口；不要改为 `init --workspace` 期待真实业务可用，后者目前仍是本地只读模式。
+| 宿主 | 在仓库根目录操作 | 技能示例 |
+| --- | --- | --- |
+| Codex | 打开仓库，审阅 [项目配置](../.codex/config.toml) 及工具权限，按宿主提示信任项目。技能列表没刷新时重启宿主。 | `$today` |
+| Claude Code | 运行 `claude`，审阅 [项目设置](../.claude/settings.json) 和 [MCP 服务](../.mcp.json)。若 `claude mcp get intent-agent` 仍显示待批准，在交互界面完成连接。 | `/today` |
 
-需要打开网页补全原文时，安装浏览器：`uv run playwright install chromium`。Linux 还可能需要系统库，见 [Playwright 安装说明](https://playwright.dev/python/docs/browsers)。
+让助手调用 `get_discovery_setup()` 并返回检查结果。新环境报告缺配置也能说明服务已经连通。每位用户在自己的会话里决定助手能访问哪些来源、账号和岗位。项目工具许可不会替你做出业务授权。
 
 ### 配置与初始化
 
-仓库提供两份示例，助手可根据你的真实需求协助修改，也可自行复制填写：
-
-| 文件 | 示例 | 内容 |
+| 写入位置 | 管什么 | 什么时候改 |
 | --- | --- | --- |
-| `data/local/intent.yaml` | [意图示例](examples/intent.example.yaml) | 目标岗位、地点、工作方式等偏好与排除条件；薪资下限可不设 |
-| `data/local/searches.yaml` | [搜索示例](examples/searches.example.yaml) | 搜索关键词、地区、来源和过滤条件 |
+| [`data/local/intent.yaml`](examples/intent.example.yaml) | 岗位方向、地点、工作方式、硬性条件和可选薪资下限 | 首次初始化。之后在对话中改数据库里的偏好。 |
+| [`data/local/searches.yaml`](examples/searches.example.yaml) | 关键词、地区、来源与搜索过滤条件 | 想扩大或缩小抓取范围时。 |
 
-两份配置应表达一致的目标地区与岗位范围。示例中的城市、级别、排除条件并非默认适合每个人，不应直接沿用。
+链接指向示例。可以自己复制，也可以口述要求让助手准备。先核对城市、职级和排除条件，再让助手调用 `initialize_intent("data/local/intent.yaml")`，用 `get_intent()` 复查。修改初始 YAML 不会更新已保存的意图。如果新增了城市或岗位方向，同时检查搜索设置能否抓到这类岗位。
 
-连接成功的判断是助手能调用项目只读工具，例如 `get_discovery_setup` 并取得实际配置状态；不以能打开仓库或看到技能名称代替。新用户尚未配置时，返回缺项信息是正常的。连接就绪、配置摘要核对无误后，助手调用 `initialize_intent`，路径为 `data/local/intent.yaml`；调用成功后再检查已保存的意图与搜索设置。
+普通使用走项目自带的 `--config configs/default.yaml`。开发用的 `init --workspace` 只能读取本地状态，禁用联网、浏览器、邮件、投递和业务写入。
 
 ### 用示例岗位试用
 
-完成初始化后，可让助手将 [合成岗位示例](examples/jobs.example.json) 复制到 `data/local/jobs.json` 后导入，只使用这些示例打标签和生成推荐，并明确要求不运行抓取。示例与个人偏好不匹配时，推荐可能不足。该过程仍使用宿主模型额度，不是完全离线运行。
+在单独的测试检出里完成初始化，再把下列要求发给助手。
+
+> 把 docs/examples/jobs.example.json 的合成岗位复制到 data/local/jobs.json。只导入这份文件，给岗位打标签，展示推荐和清单。不要联网抓岗位、读邮件或发起申请。
+
+这会写入当前检出的数据库。示例可能不匹配你的硬条件，推荐数量会少于十条。宿主理解和打标签仍消耗模型额度。
 
 ### 启动故障
 
-- `uv: not found`：安装上方链接中的 uv，确认启动宿主的终端 PATH 能找到它，再重启宿主。
-- `incompatible with the project's Python requirement: >=3.13`：不要强制使用旧系统 Python；让 uv 选择符合项目要求的版本。首次下载需要网络，离线环境须预先准备。
-- `not a git repository`：ZIP 没有 git 元数据，启动脚本无法定位根目录；请从含 `pyproject.toml` 的解压根启动，推荐 git clone。ZIP 子目录启动不受支持。这个 stderr 本身不证明 MCP 已启动或失败，仍须检查实际握手。
+- 找不到 `uv` 时，检查启动宿主的终端能否执行 `uv --version`，再重启宿主。
+- Python 版本不合适时，从项目根目录运行 `uv sync --locked`，让 uv 准备 Python 3.13 或更新版本。
+- 看到 `not a git repository` 时，检查是否在 clone 的目录里。ZIP 解压版只能从包含 `pyproject.toml` 的项目根目录启动。用前面的只读调用确认连接。
+- 需要网页补全文本时先运行 `uv run playwright install chromium`。Linux 可能还需要[浏览器系统依赖](https://playwright.dev/python/docs/browsers)。
 
-### 数据去向、下载与费用
+## 调整推荐
 
-岗位发现会请求配置的招聘来源。宿主模型接收工具返回的岗位内容用于标签，以及意图、标签和反馈原因用于分析；不是每次标签都发送完整个人资料。可选发现增强会把页面/提取上下文交给你配置的模型服务。求职信使用你允许的简历和材料；投递后端把联系方式及申请所需资料交给投递用 Claude Code 模型和目标网站，启用 Gmail 时还会访问相应邮箱工具。不要将密钥或私人档案贴进普通对话；git 忽略不代表数据永不外发。
+下文用 Codex 的 `$` 写法。Claude Code 把 `$` 换成 `/` 即可。
 
-`uv sync` 下载缺少的 Python/依赖，`playwright install` 下载匹配浏览器；投递启动的 `npx -y` 可能下载配置锁定的 `@playwright/mcp@0.0.83`，启用邮箱时还有 `@gongrzhe/server-gmail-autoauth-mcp@1.1.11`。宿主、可选模型服务及投递后端消耗各自订阅额度或 API 费用；投递默认模型为 `claude-opus-5-5`，见 `configs/default.yaml`，项目不承诺固定费用或免费运行。
-
-## 在 Codex 里使用
-
-在 Codex 中打开本仓库，完成下方相同的依赖和个人文件准备，再开始新对话。先审阅并信任本项目，包括 `.codex/config.toml` 的项目审批策略和工具 `approval_mode`；信任后这些设置会参与生效，但不是业务授权。Codex未信任项目时不会加载项目配置，不要通过放宽全局策略绕过。项目级 `.codex/config.toml`
-接入同一个 `intent-agent` MCP 服务。使用 `$fetch-jobs`、`$today`、`$apply-list`、`$apply`；
-`$cover-letter` 也可单独调用。若 skill 列表没有刷新，重启 Codex。
-
-Claude Code 和 Codex 共用一份内容，维护位置如下；所有软链接都使用仓库内的相对路径，移动仓库后仍有效：
-
-| Codex 入口 | 唯一内容来源 |
+| 你说的话 | 助手怎样处理 |
 | --- | --- |
-| `AGENTS.md` | `CLAUDE.md` |
-| `.agents/skills` | `.claude/skills/`（整个目录，新增 skill 也自动可见） |
-| `.codex/agents/job-tagger.md` | `.claude/agents/job-tagger.md` |
-| `.codex/agents/cover-letter-writer.md` | `.claude/agents/cover-letter-writer.md` |
+| “今天有什么？” | `$today` 优先沿用当天已选的编号。还没抓过且有授权时先抓。默认最多 7 个推荐和 3 个标明的探索位。 |
+| “1+ 2-需要坐班” | 记录 1 想投、2 不想投和原因。真实反馈与现有偏好冲突时，再讨论怎么改。 |
+| “3?地点读错了” | 查岗位原文，核对同岗其他来源，纠正标签。保留长期偏好。 |
+| “以后尽量避开坐班” | 提出长期偏好修改，展示历史影响后由你选择，或按明确委托处理。 |
+| “这批只看远程” | 生成独立清单，下一次普通清单仍用原偏好。 |
+| “清单第 2 个跳过” | 只更新申请状态。再次想投可以改回待投。 |
 
-两个 `.codex/agents/*.toml` 是原生角色入口，只引导读取上述软链接，不复制 agent 正文。
-Codex 子 agent 默认继承主会话模型，不使用 Claude 的 haiku/sonnet 名称。当前宿主不能按角色名派生时，
-skill 会把共用定义传给独立子 agent；并发数服从宿主可用槽位。
+未回复的岗位不会变成负反馈。偏好按六档表达，从排除到必须满足。硬条件约束推荐和探索，可定期复查被排除的岗位。薪资只设软下限。经历与背景资料不参与偏好打分，日常反馈也不会改写个人事实。
 
-Codex 与 Claude Code 的项目配置仅放行指定的提交级工具，不扩大子 agent 或投递 agent 的工具范围。宿主强制审批仍遵守。决定日志区分代理选择与用户事实；实际投递后端仍需 Claude Code、Chrome 和 Node.js。
-
-实现依据：[Codex skill 目录与软链接](https://learn.chatgpt.com/docs/build-skills)、
-[自定义子 agent](https://learn.chatgpt.com/docs/agent-configuration/subagents)、
-[MCP 工具确认配置](https://learn.chatgpt.com/docs/config-file/config-reference)。
-
-## 在 Claude Code 里使用
-
-1. 安装依赖：`uv sync --locked`，然后 `uv run playwright install chromium`（补全原文要用浏览器）
-2. 把个人文件放进 `data/local/`（已被 git 忽略）：
-   - 意图初始文件：参照 [docs/examples/intent.example.yaml](../docs/examples/intent.example.yaml)，存为 `data/local/intent.yaml`
-   - 搜索设置：参照 [docs/examples/searches.example.yaml](../docs/examples/searches.example.yaml)，存为 `data/local/searches.yaml`
-     （按关键词 × 地点搜索，与 ApplyPilot 相同；也可以让 agent 根据你的意图生成）
-   - 可选：`employers.yaml`（Workday 雇主，见 [示例](../docs/examples/employers.example.yaml)）、`sites.yaml`（smartextract 站点）、
-     `boards.yaml`（Greenhouse / Lever / Ashby / SmartRecruiters / Workable / Avature，见 [示例](../docs/examples/boards.example.yaml)）
-   - 其他来源的岗位：参照 [docs/examples/jobs.example.json](../docs/examples/jobs.example.json)，存为 `data/local/jobs.json` 后导入
-3. 从仓库根目录启动 Claude Code，审阅项目指令及 `.claude/settings.json` 审批设置并完成项目信任。第一次批准项目 `intent-agent` MCP 服务；`claude mcp get intent-agent` 显示 Pending approval 时，回到交互界面批准，不要放宽全局权限。
-4. 第一次：对 agent 说"用 data/local/intent.yaml 初始化我的意图"。
-5. 每天的命令（项目里的 skill）：
-   - `/fetch-jobs`：抓今天能抓到的岗位，打标签。不管当天校不校准都可以跑。第一次会帮你检查岗位发现的设置
-     （缺少 searches.yaml 时可按已有意图生成；额外 LLM key 可选）。
-   - `/today`：今天还没抓就先抓，然后列出 7 个推荐 + 3 个探索。一行回完，例如 `1+ 2-坐班 3- 5+ 6?地点不对`
-     （`+` 想投，`-` 不要，`?` 标签读错了，原因可写可不写），再按编号选原因、选怎么改。
-   - `/apply-list`：按当前意图生成要投的岗位清单，写成 `data/local/apply/<日期>.json` 和 `.csv`，对话里先列 20 个，
-     最上面是最近 7 个标注日的一致率（意图越准，清单越可信）。投完说"1-5 已投，7 跳过"，下次只列待投的。
-   - `/apply`：从清单取一批投递（见下面"投递"）。
-   - 其他时候也可以直接说："中国也可以"、"导入 data/local/jobs.json"、"选 2"。
-
-打标签怎么省钱：代码先从地点、远程、雇佣类型、职级等字段读出预标签；明确违反硬约束的岗位（例如你只要美国，
-它在伦敦）先放一边，意图变了会重新判断；其余按当前意图粗排，按顺序打完整标签，每天最多 2000 个（`configs/default.yaml`
-里的 `tagging.daily_budget`），这是上限，不保证当天抓取的岗位全部处理完。完整标签使用宿主子 agent：Claude 角色指定 haiku，Codex 默认继承主会话模型。此步骤不要求另配抓取 API key，但仍消耗宿主额度。角色定义限定只调用三个标签工具；Codex 原生子 agent 可能继承其他 MCP 工具，这份清单是行为约束，不是宿主强制工具隔离保证。
+当需要校准时，先确认原因，再比较改法。每个候选方案都会用有效历史反馈重新打分。你可以选编号、提意见或选“这次不改”。已被新选择取代的判断保留记录，退出后续回放。
 
 ## 岗位从哪里来
 
-岗位发现复刻自 [ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot)：用 JobSpy 按关键词和地点搜索 Indeed、LinkedIn、
-Glassdoor、ZipRecruiter、Google Jobs，另有 Workday 雇主搜索和 smartextract（解析招聘页面），最后打开岗位页面补全原文。
-这些都在后台进行，不开浏览器窗口：smartextract 读到内容太少的页面，会用不开窗口的 Chromium 再读一遍。想照 ApplyPilot 原样开窗口重读，在 `configs/default.yaml` 写 `discovery.show_browser_window: true`（窗口会跳到最前面）。
+`$fetch-jobs` 处理新岗位和当天未打完标签的队列，再刷新清单。再次运行会接着处理已有进度。每个来源独立报错，某个来源失败时仍可以处理其他来源和库里的岗位。
 
-另有可选的公司招聘板，写在 `boards.yaml` 里：Greenhouse、Lever、Ashby、SmartRecruiters、Workable，以及用 Avature 搭建招聘站点的公司（如联想）。
-Avature 没有跨公司的搜索入口，可以对 agent 说"帮我找用 Avature 的公司"：它按你的意图搜索候选站点，逐个试读第一页，
-列成编号选项给你挑，选中的才写进 `boards.yaml`。招聘板抓取在后台运行，每家读完整个站点，只为新岗位打开详情页。
+| 来源 | 如何启用 |
+| --- | --- |
+| JobSpy | [搜索设置](examples/searches.example.yaml)里配置关键词与地区。支持 Indeed、LinkedIn、Glassdoor、ZipRecruiter、Google Jobs 等。 |
+| Workday、网页提取 | [`employers.yaml`](examples/employers.example.yaml) 和 `sites.yaml`。缺文件时用 ApplyPilot 自带列表，偏加拿大。写 `employers: {}` 和 `sites: []` 可关闭。 |
+| 公司招聘板 | [`boards.yaml`](examples/boards.example.yaml) 支持 Greenhouse、Lever、Ashby、SmartRecruiters、Workable 和 Avature。可请助手检查指定公司看板，选中后再加入。 |
+| 应届岗位 | 默认包含 SimplifyJobs 的 New-Grad 列表。开关和发布时间范围见[配置](../configs/default.yaml)。 |
+| LinkedIn 职位提醒 | 启用 `linkedin_alerts` 且你授权当前宿主搜索、读取 Gmail 时，按配置查询并导入，最多读取 20 封。 |
+| 已收集的岗位 | 将[岗位 JSON](examples/jobs.example.json)放在数据目录里，告诉助手“导入 data/local/jobs.json”。 |
 
-想找更多看板：clone [career-ops](https://github.com/career-ops-hq/career-ops) 后运行
-`uv run intent-job-agent registry-scan --config configs/default.yaml --registry <career-ops>/employers/boards`。
-它逐个读社区登记表里前五种类型的看板（不花 token），数标题命中 `boards.yaml` 过滤词、地点在美国或未知的岗位，
-按命中数排好写进 `data/local/boards.candidates.registry.yaml`；可以中断，下次接着扫（[规格](../specs/ats-registry.md)）。
+### 补全正文和打标签
 
-- **LLM key（可选）**：只有 smartextract 和补全原文的最后一步需要。要用的话，自己在 `data/local/.env` 写一行
-  `GEMINI_API_KEY=...`（或 `OPENAI_API_KEY=...`、`LLM_URL=...`），不要把 key 贴进对话。不写时 smartextract 跳过；原文增强仍会尝试确定性提取，模型兜底不可用可能失败，查看来源报告，不把跳过或失败当成已补全。
-- **代理（可选）**：被限流或封 IP 时，设置环境变量 `INTENT_AGENT_PROXY=host:port`（或 `host:port:user:pass`）。
-- **风险**：抓取可能被限流或封 IP，网站改版后可能失效。使用前自行核对目标站点的当前许可和使用条款，项目不替你取得访问许可。
-- 没有自己的 `employers.yaml`、`sites.yaml` 时使用 ApplyPilot 自带的列表（以加拿大雇主和站点为主）；
-  只想搜美国岗位的话，可以写 `employers: {}` 和 `sites: []` 把它们关掉。
+岗位显示“JD 待补”时，系统会尝试从官方来源补齐正文。页面内容较少时可能用无窗口 Chromium 重读。`discovery.show_browser_window` 控制是否显示窗口。
+
+- 可选模型只用于网页提取和补全文本等增强步骤。需要时由你自己在 `data/local/.env` 配置 `GEMINI_API_KEY`、`OPENAI_API_KEY` 或 `LLM_URL`。缺少配置会跳过相应步骤，仍可尝试确定性提取。不要把密钥贴在对话里。
+- 地点、工作方式、职级等先由代码粗筛。明确违反硬条件的岗位暂缓处理，意图变化后重新判断。完整标签由宿主的岗位标注助手生成，默认每天上限 2,000 个。没打完的留在队列。
+- 来源受许可、地区、限流和页面变化影响。按你获准使用的网络环境设置 `INTENT_AGENT_PROXY`。人工暂停只能在取得相应处理证据后解除。在线助手会在抓取和投递后整理[脱敏记录](network-experience.md)，未完成的复盘可以下次接续。
+
+### 扩展来源
+
+已有 [career-ops](https://github.com/career-ops-hq/career-ops) 检出时，可扫描其看板登记表。把路径改成本机的实际目录。它会访问招聘板，按标题和地点统计候选，支持中断后接续。
+
+```sh
+uv run intent-job-agent registry-scan --config configs/default.yaml --registry /path/to/career-ops/employers/boards
+```
+
+结果在 `data/local/boards.candidates.registry.yaml`。选好后再更新 `boards.yaml`。独立的大公司榜单使用 `big_companies.yaml` 和独立数据库，入口为 `uv run intent-job-agent big-companies --config configs/default.yaml`。加 `--no-judge` 可跳过模型精排。
+
+## 清单与榜单
+
+`$apply-list` 从整个岗位库合并同岗来源和城市。明确想投的岗位优先，其余按匹配度排序。标过不想投的岗位、已关闭岗位和已处理的申请会被排除。因地点拒绝时可以只排除对应城市。
+
+普通清单默认展示前 20 条，包含理由和其他来源链接。顶部的一致率对照最近 7 个有反馈的标注日，反映当前偏好与这些判断的吻合程度。
+
+| 去哪里看 | 顺序和状态 |
+| --- | --- |
+| 对话清单、`data/local/apply/<日期>.json` 和 `.csv` | 文件含全部待投岗位。按上一次对话清单说“1–5 已投，7 跳过”，助手会同步同一岗位的其他来源并刷新清单。 |
+| `data/local/apply/ranking.html` | 今天首次抓取的岗位排在前面，各组按分数排序。浏览器会立即保存本页勾选，刷新后归类。勾选不会写回数据库。 |
+| 一次性清单 | 例如“这次只看机器学习工程，最多 8 个”。生成单独的 JSON、CSV 和 `selection_id`，保留原清单，不纳入后来新增的岗位。 |
+
+**网页排名和对话编号可能不同。** 从网页更新状态时，请提供链接，或能唯一确定岗位的公司、职位和地点。临时清单看不到结果时先核对筛选条件。将临时清单交给填表功能还需要[指定材料](#指定材料与开放题)，默认只填。
 
 ## 投递
 
-借用 [ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot) 的投递流程：每个岗位由一个 Claude Code 在 Chrome 里填表、上传简历和求职信。
-显式只填的岗位和"停在提交前"名单里的公司由填表模块（[specs/form-fill.md](../specs/form-fill.md)）来填：填到提交前，代码读回每一栏、对照标准答案核对，每个岗位一份报告。
+`$apply` 使用本机的 **Claude Code 命令行、Chrome 和 Node.js（含 npx）**，前台用 Codex 也需要这些程序。可以先说“检查申请材料和本地程序，不连邮箱，不开始填表”。检查通过只能说明资料和程序就绪，登录状态需要另行确认。
 
-1. 准备投递资料（都在 `data/local/applicant/`，git 不管）：
-   - `applicant.yaml`：参照 [示例](../docs/examples/applicant/applicant.example.yaml)。写明简历（PDF 和文本）、必填的 careful_companies 公司名单；名单仅按用户明确命令增删，不能为推进任务清空；
-     可以接入自己的选简历规则和 cover-letter skill（比如指向本机的个人知识库）。
-   - 可选 `apply_agent_read`：投递 agent 可以只读的目录（比如你的知识库），用来回答申请表里的问题。不能是根目录、用户目录，
-     也不能包含 `data/local/`。写求职信的子 agent 也能读文件（只读），读项目以外的目录时会弹窗问你。
-   - 可选 `onsite_ok` 和 `relocation`：现场或混合办公可以接受的地点（英文，例如 `[United States]`，地点内任何城市都算），
-     以及搬家类筛选题的英文回答。不写时照 ApplyPilot：只接受 `profile.json` 里那一个城市，搬家题答不能搬家。不从意图推导，地点变了要自己改。
-   - `profile.json`：ApplyPilot 的格式，参照 [示例](../docs/examples/applicant/profile.example.json)。联系方式、工作许可、薪资、招聘网站密码由你自己填写；
-     不要写 SSN 和银行卡。
-   - `answers.yaml`、`checklist.yaml`：标准答案和要求清单，参照 [示例](../docs/examples/applicant/)。两步都照它们答题，自动提交的也一样；
-     工作许可、期望薪资和 EEO 要和 `profile.json` 一致，不一致就不开始投递。
-   - 可选 `open_answers`：开放题答案库（见下面"开放题答案库"一节）。
-2. 本机需要：Chrome、Node.js（`npx`）、Claude Code 命令行。可选邮箱能力按 [Gmail 配置与检查](gmail-setup.md) 完成独立后端授权；宿主里 Gmail 插件可用不代表后端可用。填表 agent 只能搜索和读，不能发信。检查会分别报告资料、程序和 Gmail；未配置 Gmail 仍可网页填表，邮箱验证码需人工处理、邮件投递不可用。
-3. 输入 `/apply`：
-   - 先给这一批写求职信（子 agent 写，代码校验，打印成一页 PDF）。
-   - 先确定你授权的范围：明确“自动投递当前清单/这些岗位”即可，依据当前会话或宿主可用历史中的明确授权沿用至撤销；跨会话取决于宿主保留的上下文，项目不会自动记忆。没有可查授权证据、只有含糊/apply时，先准备材料和只填，展示具体批次及非保护公司范围供你一次选择。默认 review_first=0，已授权的非保护公司自动投递，无需人工抽查前 5 份。要只填不交，可显式 stop_before_submit=true；独立填表模块保持不提交。
-     条款、隐私声明、"信息属实"这类必勾的框由 agent 勾，可选的营销短信不勾。
-   - 公司名单命中、空/未知公司始终由填表模块填好并停下，等你本人确认、亲自提交；邮件投递也不能发送。名单缺失不能当作空名单。普通、重试和恢复都会重新检查保护，已有 careful 不自动升级。
-   - 页面写明筛选题要本人作答、不许用 AI 时，agent 不答，停下这个岗位，把原文告诉你。
-   - 门槛交给你：登录和注册都不成、单点登录、验证码和"确认你是真人"、Gmail 里收不到的邮箱验证码，agent 停在那一页、标签页留着，
-     这个岗位"等你处理"，不算失败。系统从不破解验证码。一步做完时 Mac 弹一条通知；实际门槛解决后，在用户已授予的业务范围内依据证据继续；实际宿主审批仍须遵守。自己交了就说"7 已投"，不想处理就说"7 不处理了"。
-   - 你不在、想让它一直投：开始前说一声（例如"我出门了，你一直投"）。遇到门槛的岗位照样记进"等你处理"的清单（门槛种类、页面地址、agent 的说明、时间），
-     标签页由代码关掉，接着投下一个。清单存在数据库里，重启后还在，不会自动算失败，每次 /apply 开头都会按门槛种类报数量。
-   - 有空时在场重跑清单：说"我有空了，处理验证码的"（或者全部、或者点名几个）。一次只处理一个：agent 在新标签页里填到门槛停下，
-     Mac 弹一条"投递：现在需要你"，对话里写明是哪个岗位、哪个网站、要做什么；你在那个标签页里处理完说"好了"，它就接着做，
-     能自动提交的才提交（名单公司照旧停在提交前等你自己交）。不想做这个就说"跳过"（留在清单上），不投了说"不处理了"，自己交了说"已投"。
-     每个门槛最多等 10 分钟，到时限关掉标签页、留在清单上；同一个岗位第三次没处理完就算一次没投成。时限在 `configs/default.yaml` 的 `apply.gate_wait`。
-   - 一步一定会结束：agent 5 分钟没有任何动静就算卡住，结束它和它启动的进程，接着做下一个。说"停下"随时能停：
-     正在填、停在提交前的马上结束；正在自动提交的做完再停，免得打断提交。工具服务中途重启了，下次 /apply 会按已经记下的结果收尾，
-     显式开启抽查时保留第一步失败作废规则；默认不抽查时直接执行普通批次；正在自动提交的那个可能已经交了，列在"等你处理"里请你看一眼。
-   - 一步在跑时请不要用投递用的 Chrome（开新标签页、关标签页、在里面点）：agent 和你共用它。运行时代码看着它，
-     多出或被关掉的标签页、Chrome 连不上，报告里会写"可能有人在用投递用的 Chrome"。
-   - 问"这周达标了吗"：`apply_stats` 按每次尝试给出本周和上周的提交数、成功率和各类失败。
-   - 不要求项目逐步批准；仲裁协议、SSN、银行卡或申请费，agent 会停下并告诉你。结束时给一张检查单：每个岗位打开过的其他网站、发出的邮件。
-4. 投递使用工作区自己的专属 Chrome profile：首次新建空目录，同工作区后续复用，需在该浏览器重新登录。不会复制日常 Chrome 资料，不接管已有固定 9222 端口。自动提交撤不回，网站可能封号；专属 profile 不是凭据加密或恶意同用户进程隔离保证。
-5. 也可以改用**你自己的一个独立 Chrome 实例**，日常浏览和投递共用它的登录状态（见下一节）。
+### 准备资料
+
+所有路径默认相对于 `data/local/applicant/`。先看合成示例，按本人情况填写。
+
+| 文件 | 需要准备什么 |
+| --- | --- |
+| [`applicant.yaml`](examples/applicant/applicant.example.yaml) | 简历的 PDF、正文、适用方向，以及必须提供的 `careful_companies` 名单。可选自定义选简历规则、写信技能和只读材料目录。 |
+| [`profile.json`](examples/applicant/profile.example.json) | 由你本人在本地填入联系方式、工作许可、薪资、EEO 和必要的招聘网站登录资料。不要写 SSN 或银行卡信息。 |
+| [`answers.yaml`](examples/applicant/answers.example.yaml) 与 [`checklist.yaml`](examples/applicant/checklist.example.yaml) | 标准答案与填表要求。工作许可、薪资、EEO 和申请资料冲突时先核实。 |
+| [`open_answers.yaml`](examples/applicant/open_answers.example.yaml) | 可选。本人认可的长回答和写作习惯。 |
+
+- 用 `onsite_ok` 指定可以接受现场或混合办公的地点，`relocation` 写搬家题的英文回答。未配置时沿用个人档案中的城市，搬家按不能搬处理。更改推荐偏好不会替你改这些事实。
+- `apply_agent_read` 只列愿意交给投递助手的资料目录。不能是根目录、用户主目录或包含 `data/local/` 的目录。使用自定义求职信技能时，也请核对其所需文件。
+- [后端 Gmail](gmail-setup.md) 可选，需要本人单独授权。没有它仍可在网页填表，邮箱验证交给你，暂停邮件投递。填表助手只可搜索和读取邮件，不能发信。
+
+### 决定做到哪一步
+
+| 指令 | 结果 |
+| --- | --- |
+| “先帮我看这批能不能投” | 检查清单、简历和缺项。只看清单不会启动网页。 |
+| “给这三个岗位填表，我自己交” | 逐岗匹配简历、填写、读回核对，给出报告和待办，在提交前停下。 |
+| “授权自动投递刚才确认的这些岗位” | 在授权范围内，普通岗位可直接提交。保护公司和公司未知的岗位仍由本人检查并亲手提交。发邮件还需要相应授权。 |
+
+只说 `$apply` 且没有明确授权记录时，助手先整理材料和范围。普通批次默认最多 30 个，`review_first=0`。明确授权自动投递后不会先抽查前五份。要求只填时，助手应在每一批和重试中传 `stop_before_submit=true`。
+
+默认选简历，留空可选求职信。必填时会报告 `cover_letter_required`，你可以再决定要不要写。执行业务时可能勾选必填的条款、隐私和信息属实确认。请事先核对申请资料。**自动提交可能无法撤回。** 即便要求只填，自动化浏览器也无法对未知网站提供绝对的防误提交保证。
+
+### 全权委托与保护公司
+
+授权只覆盖本人说明的范围。助手可从本次对话或宿主保留的明确指令沿用授权，直到你更改或撤销。跨会话能否继续取决于可核对的历史。助手不能代你创造个人事实、岗位反馈或确认记录。
+
+- `careful_companies` 会核对同一岗位的其他来源和常见公司后缀。缺名单先停，空公司或未知公司只填。受保护的邮件申请也不能代发。
+- 只有本人明确要求才增删名单。删除时要按原请求更新配置，并由助手用 `release_careful_companies` 记录解除。只删配置不会取消已经记录的保护。旧批次保留原限制，需要重新准备。
+- 遇到仲裁协议、SSN、支付或明确禁止 AI 回答的筛选题时停下。验证码和真人验证由本人处理。禁止猜测个人事实或绕过网站限制。
+
+### 恢复或报告被拒绝时
+
+| 当前情况 | 可以怎么说 |
+| --- | --- |
+| 需要登录、单点登录或验证码 | “我已经在原标签页处理好了，继续刚才的岗位。” 助手先核对原页、公司保护和是否已有回执。 |
+| 你暂时不在 | “我不在，按刚才授权的范围继续。” 助手尝试只关掉该岗位自己的门槛页，将它留下待办，再处理下一项。 |
+| 你回来了 | “逐个处理等我的验证码。” 在场时默认每次最多等 10 分钟。可回复“好了”“跳过”“不处理了”“已投”。跳过保留待办，不处理了才放弃。 |
+| 想停下 | “停下。” 尚未开始的不会启动。只填工作会中止，进行中的自动提交会先收尾，避免结果不明。 |
+| 工具重启、可能已提交或状态更新被拒绝 | “先查当前申请状态和回执，不要重投。” 结果不明时先核实，不能直接改回待投。 |
+| 报告缺截图 | “先读回结果和未保存原因。” 工具无法确认联系方式遮挡时会省略截图。不要因此重新申请。 |
+
+运行时请暂时不要操作投递 Chrome。默认单岗超过 5 分钟无输出会被判为卡住。登录等门槛会保存在待办里，同一岗位第三次仍受阻时按工具结果记录。结束后查看逐岗报告、打开过的网站和邮件检查单。可以问“这周提交了多少，哪些还要我处理？”统计按尝试记录计算。
+
+已有原页时，助手只恢复身份核验通过的那一页。只有程序确认自己关闭过的门槛页，才可按原范围重开。独立填表使用不同的回执，详见[原页接续与验证码交接](form-fill-resume.md)。
 
 ### 开放题答案库（可选）
 
-"Why this role?"、"Tell us about yourself"、"Anything else?" 这类开放题，agent 只有规则时写不出你的口吻，也不知道简历里没有的动机。
-把你已经定稿的答案放进答案库，agent 就照着学（[specs/open-answers.md](../specs/open-answers.md)）：
+1. 在 `applicant.yaml` 中写 `open_answers: open_answers.yaml`。按[示例](examples/applicant/open_answers.example.yaml)填入题型、原题、定稿和来源。只有 `status: accepted` 供后续作答参考。
+2. 不要放邮箱、电话、地址、所在城市或个人链接。超过 `open_answers.max_chars`、重复编号或格式错误会在检查时报告，先更正再填表。
+3. 只填流程在本地保存脱敏的草稿和定稿。运行结束后，工具默认每 5 秒只读观察仍待检查的页面，不点击或提交。说“改完了”可以马上读一次。可设置 `open_answers.watch.timeout_seconds` 限时，默认不限时。
+4. 遇到回执、关页或离开该站时停止观察。错过了定稿就标记未读到。重写超过一半时会询问原因。是否收进答案库、用哪段文字，由你本人选择，也可跳过。
 
-1. 参照 [示例](../docs/examples/applicant/open_answers.example.yaml) 写 `data/local/applicant/open_answers.yaml`：每条有题型、原题、定稿、状态，
-   可以加你的原话、你否掉的说法和说明。只有 `status: accepted` 的会给 agent，`from` 写这条出自你哪次的消息或选择。
-2. `applicant.yaml` 写 `open_answers: open_answers.yaml`。
-3. 之后自动提交和填表模块都会在标准答案和要求清单后面带上这些例子：agent 学你选哪些事实和动机、怎么措辞，为每个岗位和每道题重新写，
-   不添加简历和投递资料里没有的事实，也不会因此跳过任何停下的规则。
+草稿和定稿保存在 `data/local/open-answers/pairs/`，不会交给岗位标注和偏好分析模型。自动提交的岗位不走这套人工改稿流程。
 
-- 答案库里不能有联系方式（邮箱、电话、地址、所在城市、个人链接），代码按 `profile.json` 检查。
-- 已接受的条目合起来有字数上限（`configs/default.yaml` 的 `open_answers.max_chars`）。超了会报错，不会悄悄截断。
-- 写错了（格式不对、id 重复、超了上限），`get_apply_setup` 的 `answer_sheet_problems` 会写出来，投递和填表都不开始。
-- 答案库只给填表用的模型，不给打标签和分析用的模型，也不进数据库。
+### 指定材料与开放题
 
-**你改过的答案会被记下来**（[规格 4.6](../specs/open-answers.md)）。填表模块填的岗位（名单公司、未知公司、抽查的岗位，以及单独运行的填表）停在提交前，由你检查、改、自己提交：
+普通清单默认用本地申请资料。一次性筛选的 `selection_id` 只对应原来选中的岗位。进入申请前，助手通过 `get_apply_setup(materials_only=true, selection_id=...)` 检查指定材料、未核实事实和开放题通道。阻塞时先处理缺项，不打开申请页面或连接邮箱。
 
-1. 填表 agent 写的每道开放题，代码都记下草稿。
-2. 这一步或这次填表跑完以后，代码只读地看着那些填好的标签页（每 5 秒读一次，不限时：工具服务开着、还有页面在等你就一直看，看 6 个页面约多占一个 CPU 核的 10%；想限时，在 `configs/default.yaml` 的 `open_answers.watch.timeout_seconds` 写秒数）：你改完点提交、关掉标签页，或者标签页离开了这个网站，最后读到的就是你的定稿。代码不点、不打字、不提交，页面弹出的对话框也不动，你这时下载的文件照常进你的下载目录。
-3. 改完了但还不想马上交，就说"改完了"，代码马上读一次。
-4. 代码没在看的时候（比如下一步在跑）你改了又交了，那一道就记成"没读到定稿"，不会猜。所以一步在跑时照旧不要用投递用的 Chrome；想现在检查，先说"停下"。
-5. 你重写了的（改掉一半以上），协调者会问一个选择题：内容取舍 / 动机 / 口吻 / 太长 / 其他（你自己说）/ 跳过。
-6. 你改过的定稿，协调者会问要不要收进答案库：收进 / 收进但换个题型 / 不收 / 我改一下再收 / 跳过。收进去的就是你改的原文，不会被改写；里面有联系方式或超了上限就收不进去，让你选不收或者自己改一下。
+指定材料模式使用 Neon 对每道开放题单独生成并核验答案。连接状态看 `skydive.neon.connected`。只使用对应岗位和简历已经核验过的答案。题目禁止 AI 作答、需要本人确认或核验失败时交给你处理。筛选条件、材料设置和回答核验都不会额外授权提交。
 
-草稿和定稿成对存在 `data/local/open-answers/pairs/` 里，打过码，只有你自己看；不进数据库，也不交给打标签和分析用的模型。自动提交的岗位没有这些记录（交上以后页面上就没有答案了）。
+#### Qianqian mode（可选）
+
+适用于有相同结构的本地简历项目。按[示例](examples/applicant/materials.example.yaml)准备 `data/local/applicant/materials.yaml`。写本地根目录、准确分支名、方向和允许用作素材的面试笔记。切换不会覆盖原 `applicant.yaml`。在仓库根目录执行以下命令，可用 `--config` 指定配置。
+
+| 目的 | 命令 |
+| --- | --- |
+| 查看模式和来源状态 | `.venv/bin/python -m intent_job_agent.materials status` |
+| 检查新来源和 PDF 文本提取，保持开关不变 | `.venv/bin/python -m intent_job_agent.materials check` |
+| 核验后开启 | `.venv/bin/python -m intent_job_agent.materials on` |
+| 恢复原材料配置，来源离线时也可用 | `.venv/bin/python -m intent_job_agent.materials off` |
+
+- Git 和 Poppler 的 `pdftotext` 核对 `final/` 下的 PDF 与 TeX。两份文件最近一次变更要属于同一发布提交，工作区内容要与提交一致。检查失败时停下，不会自动换来源。
+- 方向、角色、写法与数字清单取自 `.claude/resume-eval/`。源项目的 `rec_algorithm` 在这里对应 `recommendation_algorithm`，通用机器学习用 `general_mle`。未发布的数字不能作为增加数字的依据。
+- `interview/` 中只使用明确列出的笔记。两种模式的信件分别保存。简历升级后重新选择，按需要重新准备求职信。
+- `pending_facts` 只列待核实的字段组。签证担保、到岗时间和住址等信息要本人核实。未核实会阻止投递和填表，关闭模式也不会解除。更正资料后按本人明确指令更新相应标记。
 
 ### 按 JD 定制简历（可选）
 
-投递前可以为某个岗位定制一份一页简历（[规格](../specs/resume-tailor.md)）。需要：
+用 `$resume-tailor <岗位编号>`，或贴岗位原文和英文短名。给对应简历配置 `tex`，再让 `applicant.yaml` 的 `resume_tailor` 指向[定制配置](examples/applicant/resume_tailor.example.yaml)。
 
-- 本机装好 `tectonic` 和 poppler（macOS：`brew install tectonic poppler`）。直接使用底稿、仅修改 Skills 都只需简历渲染工具。配套求职信 PDF 另用本机 Chrome 或 Chromium。完整定制另需 Claude Code CLI。评价用一个隔离的 `claude -p` 进程，每次评价都花钱，用量和费用记在 `data/local/resume-tailor/` 下。
-- `applicant.yaml` 里给要定制的简历写上 `tex`（LaTeX 源），并用 `resume_tailor` 指向你自己的定制配置（照 `docs/examples/applicant/resume_tailor.example.yaml` 写，可以放在你的知识库里）。岗位要求、写法、确认过的数字和资料目录都是你的个人内容，不要放进仓库。
-
-在宿主里说 `/resume-tailor <岗位编号>`（Codex 是 `$resume-tailor`），或贴一段 JD 加一个英文短名。第一次评价前会跑一次隔离探测，确认评价进程读不到你的 CLAUDE.md、memory 和别的文件；Claude Code 自己注入的账号邮箱是已知例外。Codex 作评价进程目前隔离不了，`host: auto` 只会用 Claude。
+本机需要 Tectonic、Poppler。macOS 可用 `brew install tectonic poppler`。生成配套求职信 PDF 还需要 Chrome 或 Chromium。完整定制使用独立的 Claude Code 评价进程，启动前检查上下文隔离。Claude 注入的账号邮箱是已知例外。`host: auto` 使用 Claude，评价消耗额度，用量记录在 `data/local/resume-tailor/`。
 
 ### 投递和日常浏览共用一个 Chrome（可选）
 
-Chrome 不允许自动化工具接入默认数据目录里的日常 Chrome，所以把求职用的那个账号放进一个单独的数据目录，以后这个账号就用它浏览。投递接入的就是这一个实例，你在里面登录过的招聘网站、Google 账号、LinkedIn 都直接可用。网站看到的是一个长期使用、有历史记录的正常浏览器，验证码通常会少一些，但不保证没有；遇到时照常停下等你处理，系统不破解验证码，也不加任何伪装检测的参数。
+默认使用本工作区专属的空 Chrome 资料目录。第一次要重新登录，后续复用。你也可以指定自己独立的求职浏览器。这个实例的所有标签页可能对投递助手可见，标题和地址也可能进入记录。只开求职相关页面，留意本机调试端口的访问风险。
 
-1. **准备目录（只做一次）**：完全退出 Chrome（⌘Q），把日常 Chrome 里这个账号的资料文件夹复制成新目录里的 `Default`，缓存不用复制。在 `chrome://version` 的"个人资料路径"一行可以查到是哪个文件夹（如 `Profile 2`）：
+1. 在 `applicant.yaml` 设置 `chrome_user_data_dir`，如 `~/Library/Application Support/Google/Chrome-Jobs`。选新目录重新登录。路径不能是 Chrome 默认资料目录或其子目录，不能在 `data/local/browser/` 下，也不能含软链接。
+2. 运行 `uv run intent-job-agent chrome --config configs/default.yaml` 打开。之后投递会复用这个实例。用其他方式打开的实例需要显式登记。
+3. 若只允许连接已有实例，同时设 `chrome_attach_only: true`。用实际浏览器进程 PID 和完整的调试 WebSocket 地址登记。先让旧任务收尾，下面的值仅为示例。
 
-   ```sh
-   SRC="$HOME/Library/Application Support/Google/Chrome/Profile 2"
-   DST="$HOME/Library/Application Support/Google/Chrome-Jobs"
-   mkdir -p "$DST"
-   rsync -a --exclude 'Cache' --exclude 'Code Cache' --exclude 'GPUCache' --exclude 'Service Worker/CacheStorage' \
-     "$SRC/" "$DST/Default/"
-   ```
+```sh
+uv run intent-job-agent chrome --config configs/default.yaml \
+  --adopt-existing ws://127.0.0.1:9334/devtools/browser/INSTANCE-ID --pid BROWSER-PID
+```
 
-   之后在日常 Chrome 里不要再用这个账号，两边的登录状态会各走各的；确认新实例可用后，可以自己在日常 Chrome 里移除这个资料。也可以不复制，用空目录，在新实例里重新登录一次。
-2. **写进 `applicant.yaml`**：`chrome_user_data_dir: ~/Library/Application Support/Google/Chrome-Jobs`。目录不能是 Chrome 的默认数据目录或在它里面，不能在 `data/local/browser/` 里，路径上不能有软链。
-3. **打开它**：`uv run intent-job-agent chrome --config configs/default.yaml`。没开时启动并记下它的身份；已经开着时只新开一个窗口。不要直接双击 Chrome 图标打开这个账号，那样开的是日常 Chrome。`/apply` 时它没开会自动启动；如果它是用别的方式开的，投递会拒绝接管，关掉后用上面的命令重开即可。投递不会关掉它。
-4. **风险**：投递 agent 连上后能看到这个实例里所有标签页的标题和地址，也能切过去读页面；"每个岗位新开一个标签页"只是给 agent 的指令，屏蔽名单只拦新打开的网站。所以这个实例只用来求职，投递跑着时不要在里面开网银、私人邮件等页面；标签页的标题和地址可能写进投递记录。它开着时，本机其他程序也能通过调试端口控制它，和专属 profile 一样。
+登记只核验实例，不开始投递。可通过 `apply.browser_executable` 指定真实 Chrome 二进制文件。只连接模式下，实例退出或重启后要重新登记，原待办不会自动迁移。要改回专属浏览器，一起移除 `chrome_user_data_dir` 和 `chrome_attach_only`。
 
-改回专属 profile：删掉 `applicant.yaml` 里这一行即可，你的实例不会被动。
+## 数据去向、下载与费用
 
-## 全权委托与保护公司
+个人配置、简历、岗位与历史默认存放在 Git 忽略的 `data/local/`。不要把密钥或私人档案贴进对话或提交到仓库。
 
-作者对协调者的开发委托仅适用于本项目开发；新用户的业务委托由该用户在自己的宿主明确给出，未授权范围不得自行执行。已有明确委托内可由协调者推进。记录 label 必须有用户真实判断，缺失个人事实不能编造；意图修改仍通过 proposal、版本及摘要校验，代理选择记为 delegated_coordinator，不冒称用户本人批准。
+| 环节 | 哪些信息会离开本机 |
+| --- | --- |
+| 搜索与标注 | 招聘来源收到搜索请求。宿主模型接收岗位内容、偏好和相应反馈。可选模型服务可能收到提取页面的上下文。 |
+| 材料与投递 | 写作助手接收获准使用的材料。投递用的 Claude Code 和招聘网站按任务收到申请资料与联系方式。启用 Gmail 后会使用相应邮箱能力。 |
+| 安装和运行 | uv 和 Playwright 下载依赖及浏览器。投递时 npx 可能下载[锁定版本的浏览器和邮箱工具](../configs/default.yaml)。 |
 
-唯一保留的业务批准边界是明确“提交前确认”的公司真正提交。本项目不提供解锁该公司的自动提交入口；填好后由用户检查并亲自提交。保守匹配包含通用法人后缀和已合并岗位的公司名，不猜母子公司。名单只能按用户明确命令维护。
-
-项目移除逐次询问配置和 requiresUserInteraction 标记；实际宿主强制审批、工具白名单、隐私限制仍有效。dry-run 指令和可能已提交停批检测保留，但浏览器工具没有最终提交的绝对硬拦保证。
-
-## 恢复或报告被拒绝时
-
-恢复仍在运行时，先用 `apply_status()` 查看并等待收尾，不在另一会话报告或重置同批岗位。服务异常结束后，`apply_status()` 会按已有 owner 身份核对协调记录；已开始但结果未知的岗位仍受保护。
-
-对于这种未知岗位，先 `prepare_resume(job_ids)` 查看当前门槛与页面核对计划，条件满足后由既有恢复流程先核查是否已提交。不能删数据库标记、用 pending 重置绕过核对，或把未知当未提交再次投递。即便你已在网页手动提交，也先让恢复流程核查结果；保护公司仍只填不交。
+宿主、投递后端、简历评价和可选模型使用各自的订阅或 API 额度。启用前请核对本地配置与服务计划。
 
 ## 升级
 
-先停止抓取/投递并退出 MCP，备份自己的完整 data/local 和自定义配置，再更新源码、运行 `uv sync --locked`、重启宿主/MCP。Git 忽略个人数据不代表升级不会迁移数据库；旧版本不一定能打开新库，项目尚无完整安装器升级/回滚保证。不要同时让新旧版本操作同一数据库。备份含私人资料，由你自己保管，不上传到仓库或对话。
+1. 停止抓取和投递，退出项目 MCP，备份整个 `data/local/` 和自定义配置。备份含私人资料，请自己妥善保管。
+2. 更新源码，运行 `uv sync --locked`。若 Playwright 版本变化，重新运行 `uv run playwright install chromium`。
+3. 重启宿主和 MCP，先检查已有偏好、清单和待办。不要让两个版本同时使用同一数据库。升级可能迁移数据，旧版本未必能读取新库。
 
 ## 支持与验证范围
 
-当前本机开发与合成验证为 macOS arm64（Python 3.13.16、Claude Code 2.1.309、Codex CLI 0.163.0-alpha.10.2）；受控CLI读工具和合成7+3已测，Claude原生Skill/两个命名角色及Codex角色回退实际派生已有证据；Codex日志中的加密任务正文未独立作明文逐字比对。原生配置发现和MCP连接另有无模型证据。一次合成/apply两轮已验证：含糊调用不启动提交，明确同清单授权后普通岗位使用假提交、保护公司停在提交前；这不是实际网站效果，详见交付证据。Linux CI 覆盖合成测试、浏览器及包检查，不等于已验证所有 Linux 桌面宿主/投递安装。Windows 未验证，当前启动脚本和进程管理依赖 POSIX，暂不承诺可用。真实招聘网站、邮件、验证码和账户权限随用户环境而异。
+主要开发环境为 macOS arm64。Linux CI 覆盖合成流程、浏览器和打包检查。Linux 桌面投递未全面验证，Windows 尚未验证，部分脚本依赖 POSIX。
 
-本片的固定版本、命令、通过项与尚未验证项记录在[交付证据](../specs/github-host-release.review.md)。协议握手、合成流程与已登录宿主交互是不同层级，不把测试通过称为真实投递效果达标。
-
-## 许可证
-
-AGPL-3.0-only，来源说明见 [NOTICE.md](../NOTICE.md)。
-
-## 开发
-
-普通clone配置和升级无需claim。参与受管理开发时，在独立worktree运行 `python3 .claude/hooks/code_owner.py enable-dev`，再 `python3 .claude/hooks/code_owner.py claim <切片名>`；开发锁仅本地保存；开发模式标记在 common git 目录，删除 worktree 也不会关闭。旧仓库如果已无残留锁或标记，请显式执行 enable-dev。已有锁/开发标记的共享仓库继续执行唯一编辑规则，release不关闭开发模式。Codex不执行Claude hook，仍须遵守同一约定。
-
-```text
-uv sync --locked
-uv run ruff check src tests
-uv run ruff format --check src tests
-uv run python -m pytest -q
-```
-
-公司保护留底来自实际读取的 `careful_companies` 快照，保存在 decisions。用户明确解除时，按真实请求删除配置条目后调用 `release_careful_companies(companies, user_report, actor="user")` 并重新准备批次；仅删除配置不会解锁，旧 careful 批次仍只填。该入口记录真实用户请求，不认证身份，agent 不得自主解除。
-
-## 本地只读工作区与包检查（可选）
-
-上述源码流程使用显式 `--config configs/default.yaml`。保留的 `intent-job-agent init --workspace /absolute/path` 会创建 **local-only** 工作区：可检查本地状态，但服务端拒绝抓取、模型外发、浏览器、邮件、投递和业务写入。它不是新用户必须做的初始化步骤，也不能通过改 review_first 解锁。不要让显式 legacy 配置指向这种标记工作区。
-
-CI 的 wheel/sdist 测试不是面向用户的安装器或下载发行。开发者可运行 `uv run python scripts/check_package.py` 核对包资源和离线协议；资源唯一源仍是 configs/default.yaml 与 .claude/skills/cover-letter。修改资源后用 `uv run`/`uv sync` 刷新并重启常驻进程，不使用源码父目录回落。详见[工作区契约](../specs/public-release.md)。
-
-在专用、干净且没有 data/local 的临时 clone 中，可运行 `uv run python scripts/check_host_checkout.py` 验证两份宿主命令与合成初始化；该命令会创建合成 data/local，不应在个人日常库运行。这只验证协议，不会启动模型或访问业务网站。
+[离线流程测试](../tests/test_github_host_journey.py)覆盖抓取、校准、清单和填表交接。合成数据能验证这些操作之间的关系，无法预测真实网站的成功率。贡献和本地验证见[开发指南](../CONTRIBUTING.md)。

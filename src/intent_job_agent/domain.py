@@ -13,7 +13,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationErr
 
 
 class InvariantError(ValueError):
-    """A state or input the specification forbids."""
+    """An input or state that violates a domain invariant."""
 
 
 DIMENSIONS = (
@@ -31,7 +31,7 @@ DIMENSIONS = (
     "degree_requirement",
 )
 _DEPTH = {"location": 2}
-# Keys every vocabulary knows, for dimensions added after a user's vocabulary was initialized (spec 3.1.2).
+# Keys every vocabulary knows, for dimensions added after a user's vocabulary was initialized.
 BUILTIN_KEYS: dict[str, dict[str, tuple[str, ...]]] = {
     "degree_requirement": {
         "phd": ("doctorate", "博士"),
@@ -299,7 +299,8 @@ class Job(Record):
     id: str
     source: Literal[
         "manual", "greenhouse", "lever", "ashby", "smartrecruiters", "workable", "avature", "jobspy", "workday",
-        "smartextract", "simplify_newgrad", "linkedin_alert",
+        "smartextract",
+        "google", "amazon", "microsoft", "apple", "linkedin", "simplify_newgrad", "linkedin_alert",
     ] = "manual"  # fmt: skip
     board: str = ""
     title: str = ""

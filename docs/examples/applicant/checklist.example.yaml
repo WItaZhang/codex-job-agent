@@ -1,4 +1,4 @@
-# 示例：复制到 data/local/applicant/checklist.yaml 后按你的要求改（specs/form-fill.md 2.4）。
+# 示例：复制到 data/local/applicant/checklist.yaml 后按你的要求改。
 # 每条有 id（不能重复）、rule（一句话写清楚什么算通过）、level（不通过时的严重程度：guess、missing 或 format）。
 # 评审的建议经你同意后才加进来，同时记下 added（日期）和 from（哪次运行的哪条建议）。
 # 下面几条来自 2026-10-15 那批投递暴露出来的问题。

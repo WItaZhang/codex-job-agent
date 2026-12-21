@@ -1,0 +1,10 @@
+# SYNTHETIC example for an Orca-style, local Git main checkout. Do not commit a real copy.
+# Copy to the applicant folder as materials.yaml and set these fields for your own checkout.
+mode: default
+root: ~/work/example-resume-project
+branch: example-primary
+required_directions: [general_mle, rec_algorithm, risk_control, strategy_pm, sde, agent_development]
+interview: [example-project.md]  # exact basenames in interview/, omit any unapproved notes
+# Only unresolved groups. An empty list is appropriate only if there are no outstanding questions.
+# Switching sources never resolves a fact. Do not put personal answers in this file.
+pending_facts: [sponsorship, availability, location]

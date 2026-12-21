@@ -1,23 +1,23 @@
-"""Applying through ApplyPilot's apply code (spec 4.10).
+"""Applying through ApplyPilot's apply code.
 
 The vendored `apply/prompt.py` builds the instructions and `apply/chrome.py` runs the worker Chrome. The run of
 one application below is adapted from ApplyPilot's `apply/launcher.py` `run_job` (4a8d521, AGPL-3.0-only): it
 starts Claude Code headless with Playwright MCP and Gmail MCP, as ApplyPilot does, and reads the same RESULT
-codes. The changes are this project's risk controls (plan, slice 6):
+codes. The changes are this project's risk controls:
 
 - MCP servers at pinned versions; the browser cannot open the configured high-risk sites (not a strict boundary);
 - permission checks stay on (ApplyPilot skips them): only the browser tools and Gmail search, read and send are
   pre-approved, and a headless run refuses every other tool;
 - no built-in Claude Code tools (no shell, no files, no web search) and none of the user's own MCP servers;
-- the copied everyday Chrome profile loses saved passwords, cards and form autofill before Chrome starts;
+- use a dedicated browser or the separately configured instance, without copying an everyday profile;
 - extra rules: never accept arbitration agreements, never enter an SSN or payment details, one tab per job;
 - never solve a CAPTCHA: ApplyPilot's CapSolver and manual solving are replaced, and a gate (login, single sign-on,
-  CAPTCHA, an e-mail code that never came) stops the job on its page, tab kept, for the user (spec 4.10 item 10);
+  CAPTCHA, an e-mail code that never came) stops the job on its page, tab kept, for the user;
 - the places where on-site work is fine and the relocation answer come from `applicant.yaml`, not one city;
 - open-ended questions follow the user's rule (on the question, no piled-up experience), not "cite an achievement";
-- the full stream is logged under the data directory and summarised (other sites opened, emails sent);
+- default logs store metadata only, and the separate form-fill log receives masked lines;
 - every wait has a limit: an agent that quits, falls silent or runs out of time is ended with every process it
-  started, and the user can stop a stop-before-submit run (spec 4.10 item 11, section 10 items 107, 109).
+  started, and the user can stop a stop-before-submit run.
 
 Nothing here stores the applicant profile in the project database.
 """
@@ -28,63 +28,26 @@ import os
 import re
 import subprocess
 import tempfile
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
-from urllib.parse import urlparse
 
-from . import applypilot_bridge, gmail_setup, watchdog
+from . import applypilot_bridge, gmail_setup
+from .applications.attempt import ApplyOutcome, ApplySpec
+from .applications.worker import ApplicationWorker
 from .config import Settings
 from .domain import InvariantError
 from .form_fill import readback
 from .form_fill.continuation import CODE_ENV
-from .network_dreaming import CURRENT, Journal
-from .network_experience import digest, guarded_application, scope
-
-RESULT_CODES = ("APPLIED", "EXPIRED", "CAPTCHA", "LOGIN_ISSUE")
-
-
-@dataclass(frozen=True)
-class ApplySpec:
-    """One application: the job, how far to go (stop before submit, or submit) and the files to upload."""
-
-    job_id: str
-    mode: str  # "stop" | "submit"
-    url: str
-    title: str
-    company: str
-    resume_pdf: Path
-    resume_text: Path
-    letter_txt: Path
-    letter_pdf: Path
-    onsite_ok: tuple[str, ...] = ()  # where on-site or hybrid jobs are fine (applicant.yaml); () keeps ApplyPilot's
-    relocation: str | None = None  # the answer to relocation questions (applicant.yaml); None keeps ApplyPilot's
-    sheet: str = ""  # added after the prompt: the answer sheet and checklist of an auto-submitted job (spec item 88)
-    resume: bool = False  # resuming a job held at a gate, after the user handled it (spec section 10 item 100)
-    resume_url: str | None = None  # the held tab's address now, when it is still open and the only one showing it
-    resume_tab: str | None = None  # that tab's CDP id, to find it again after the run
-    resume_generation: str | None = None
-
-
-@dataclass(frozen=True)
-class ApplyOutcome:
-    status: str  # "applied" | "waiting" (filled, stopped before submit) | "failed"
-    reason: str | None
-    notes: list[str] = field(default_factory=list)
-    other_sites: list[str] = field(default_factory=list)
-    emails: list[dict] = field(default_factory=list)
-    log: str | None = None
-    tab: dict | None = None  # a held job's tab: its CDP id and address (spec section 10 item 97)
-    last_url: str | None = None  # the last address the agent opened, to tell its tab apart
-    chrome: list[str] = field(default_factory=list)  # what changed in the Chrome the agent did not do (item 114)
-
+from .network_dreaming import Journal
+from .network_experience import guarded_application, scope
 
 # --- setup ------------------------------------------------------------------------------------------------
 
 
 def configure(data_dir: Path, settings: Settings, profile: Path | None = None) -> None:
     """Point the vendored modules at the user's files (as discovery does) and at the apply working dirs. Paths
-    become absolute here: Claude Code runs in another working directory (spec section 10 item 66)."""
+    become absolute here: Claude Code runs in another working directory."""
     settings.require_external("browser/application execution", data_dir, profile or data_dir)
     from .vendor.applypilot import config
 
@@ -100,8 +63,7 @@ def configure(data_dir: Path, settings: Settings, profile: Path | None = None) -
 
 
 def _tabs(mode: str, resume: bool, resume_url: str | None) -> str:
-    """The TABS rule: one new tab per job; a resumed job takes over its held tab when it is still open (spec section
-    10 items 57, 97, 100)."""
+    """The TABS rule: one new tab per job; a resumed job takes over its held tab when it is still open."""
     if resume and resume_url:
         where = (
             "The user has just handled a gate for this application in an open tab. Do not open a new tab and skip "
@@ -156,7 +118,7 @@ def extra_rules(
     resume: bool = False,
     resume_url: str | None = None,
 ) -> str:
-    """Rules added after ApplyPilot's prompt (spec 4.10 items 2, 5, 6, 7 and 10; section 10 items 94, 97-103)."""
+    """Rules added after ApplyPilot's prompt."""
     files = ""
     if read_dirs:
         folders = ", ".join(str(d) for d in read_dirs)
@@ -201,7 +163,7 @@ _LOCATION_CHECK = re.compile(
 _RELOCATION = re.compile(r"^  - Location/relocation: lives in (.+), cannot relocate$", re.M)
 _OPEN_ENDED = re.compile(r"^Open-ended questions \(.*Connect it to a real achievement from the resume\..*$", re.M)
 
-# The user's rule for open-ended questions, in place of ApplyPilot's (spec 4.10 item 5).
+# The user's rule for open-ended questions, in place of ApplyPilot's.
 OPEN_ANSWERS = (
     'Open-ended questions ("Why do you want this role?", "Tell us about yourself", "What interests you?") -> '
     "Before writing, work out what the person asking wants to learn from this question, and answer exactly that. "
@@ -214,9 +176,40 @@ OPEN_ANSWERS = (
 )
 
 
+# Qianqian mode: open questions are answered only by the verified channel.
+NEON_OPEN_ANSWERS = (
+    'Open-ended questions ("Why do you want this role?", "Tell us about yourself", "What interests you?", any '
+    "free-text question that asks for the applicant's own words) -> Never write, adapt or shorten an answer "
+    "yourself, and never reuse one from elsewhere. Use only the VERIFIED OPEN ANSWERS section below: paste, "
+    "verbatim, the answer whose question is the form's question (ignoring case, spacing and punctuation). For an "
+    "open-ended question without a verified answer, leave the field empty and write one line "
+    '"NOTE: OPEN_QUESTION: <the question, verbatim> | limit: <the limit the form shows, or none> | <required or '
+    'optional>". If any such question is required, fill the rest of the form, do not submit, and output '
+    "RESULT:FAILED:open_question_pending"
+)
+
+
+def verified_answers(answers: tuple[tuple[str, str], ...]) -> str:
+    lines = ["", "", "== VERIFIED OPEN ANSWERS (checked receipts; paste verbatim, never edit) =="]
+    for n, (question, answer) in enumerate(answers, 1):
+        lines += [f"Q{n}: {question}", f"A{n}: {answer}"]
+    return "\n".join(lines if answers else [*lines, "(none for this job)"])
+
+
+# No letter for this job: ApplyPilot's fallback would have the agent write one when it is required.
+_LETTER_FALLBACK = re.compile(
+    r"None available\. Skip if optional\. If required, write 2 factual sentences: .*?based in [^\n]*?\.(?=\n)", re.S
+)
+NO_LETTER = "None. Never write one: see COVER LETTER in the additional rules below."  # in place of the fallback
+NO_LETTER_RULE = """
+- COVER LETTER: none is sent for this job. Never write, draft or paste a cover letter, not even a sentence, and
+  never upload any other file in its place. Leave an optional cover-letter field empty. If the form requires a
+  cover letter (a required upload or text field), stop on that page, write a "NOTE:" line naming the field, and
+  output RESULT:FAILED:cover_letter_required"""
+
+
 def location_check(places: tuple[str, ...] | list[str]) -> str:
-    """ApplyPilot's location check, judged against the applicant's places instead of one city (spec section 10
-    item 69)."""
+    """ApplyPilot's location check, judged against the applicant's places instead of one city."""
     return "\n".join(
         [
             "== LOCATION CHECK (do this FIRST before any form) ==",
@@ -237,7 +230,7 @@ def location_check(places: tuple[str, ...] | list[str]) -> str:
     )
 
 
-# ApplyPilot's CAPTCHA solving, each passage replaced by "stop as GATES says" (spec section 10 item 98).
+# ApplyPilot's CAPTCHA solving, each passage replaced by "stop as GATES says".
 STOP_AT_GATE = "If a CAPTCHA or a human check is showing, stop as GATES says."
 NO_SOLVING = [
     (
@@ -305,13 +298,16 @@ def no_solving(text: str) -> str:
     return text
 
 
-def localize(text: str, places: tuple[str, ...] | list[str] = (), relocation: str | None = None) -> str:
+def localize(
+    text: str, places: tuple[str, ...] | list[str] = (), relocation: str | None = None, neon: bool = False
+) -> str:
     """Drop ApplyPilot's CAPTCHA solving and replace its open-ended answer rule with the user's (always), and its
     single-city location check
     and fixed "cannot relocate" with the applicant's own answers. Each replaced passage must be found exactly
-    once, so a reworded vendor prompt stops the run instead of silently keeping ApplyPilot's rules."""
+    once, so a reworded vendor prompt stops the run instead of silently keeping ApplyPilot's rules. `neon`: the
+    Qianqian-mode rule instead of the user's own."""
     text = no_solving(text)
-    text, found = _OPEN_ENDED.subn(lambda _: OPEN_ANSWERS, text)
+    text, found = _OPEN_ENDED.subn(lambda _: NEON_OPEN_ANSWERS if neon else OPEN_ANSWERS, text)
     if found != 1:
         raise InvariantError("ApplyPilot's open-ended question rule was not found in its prompt; update apply_bridge")
     if places:
@@ -341,18 +337,26 @@ def build_prompt(spec: ApplySpec, data_dir: Path, settings: Settings, profile: P
         "tailored_resume_path": str(spec.resume_pdf),
         "cover_letter_path": str(spec.letter_txt),
     }
-    resume_text = spec.resume_text.read_text(encoding="utf-8")
+    resume_text = spec.resume_body if spec.resume_body is not None else spec.resume_text.read_text(encoding="utf-8")
     base = prompt.build_prompt(job=job, tailored_resume=resume_text, dry_run=spec.mode == "stop")
-    return localize(base, spec.onsite_ok, spec.relocation) + extra_rules(
-        spec.mode, read_dirs, resume=spec.resume, resume_url=spec.resume_url
+    if spec.no_letter:
+        base, found = _LETTER_FALLBACK.subn(lambda _: NO_LETTER, base)
+        if found != 1:
+            raise InvariantError("ApplyPilot's cover-letter fallback was not found in its prompt; update apply_bridge")
+    neon = spec.open_answers is not None
+    return (
+        localize(base, spec.onsite_ok, spec.relocation, neon=neon)
+        + extra_rules(spec.mode, read_dirs, resume=spec.resume, resume_url=spec.resume_url)
+        + (NO_LETTER_RULE if spec.no_letter else "")
+        + (verified_answers(spec.open_answers) if neon else "")
     )
 
 
 def mcp_config(settings: Settings, binding, gmail: bool = True, extra_servers: dict | None = None) -> dict:
     """ApplyPilot's MCP servers at pinned versions, with the browser kept off the configured high-risk sites.
     `gmail=False` leaves the Gmail server out and `extra_servers` adds the form-fill module's own (its checkpoint
-    service, specs/form-fill.md 4.2, 5.6)."""
-    from . import browser_session
+    service)."""
+    from .browser import browser_session
     from .vendor.applypilot import config
 
     if not isinstance(binding, browser_session.BrowserBinding):
@@ -388,7 +392,7 @@ def claude_command(
     read-only file tools, in restricted mode (file tools confined to those folders, no code-running tools, no
     user or project settings), with the `denied` paths refused even inside them. `extra_disallowed` is added to
     the refused tools, and taken out of the allowed ones, and `extra_allowed` added to the allowed ones (the
-    form-fill module's own lists: it may read Gmail but never send, spec section 10 item 105)."""
+    form-fill module's own lists: it may read Gmail but never send)."""
     files: list[str] = []
     tools = settings.apply.builtin_tools
     if read_dirs:
@@ -434,82 +438,6 @@ def strip_profile(user_data_dir: Path, names: list[str]) -> list[Path]:
                 target.unlink()
                 removed.append(target)
     return removed
-
-
-# --- reading a run ------------------------------------------------------------------------------------------
-
-
-def parse_result(output: str) -> str:
-    """ApplyPilot's reading of the agent's final text: applied / expired / captcha / login_issue / failed:<why>."""
-    for code in RESULT_CODES:
-        if f"RESULT:{code}" in output:
-            return code.lower()
-    if "RESULT:FAILED" in output:
-        for line in output.split("\n"):
-            if "RESULT:FAILED" in line:
-                tail = line[line.index("FAILED") + 6 :]
-                reason = line.split("RESULT:FAILED:")[-1].strip() if ":" in tail else "unknown"
-                reason = re.sub(r'[*`"]+$', "", reason).strip()
-                return reason if reason in {"captcha", "expired", "login_issue"} else f"failed:{reason}"
-        return "failed:unknown"
-    return "failed:no_result_line"
-
-
-SYSTEM_RESULTS = ("failed:no_result_line", "failed:timeout", "failed:stalled")  # stalled: spec section 10 item 107
-# Gates the user passes personally: the job waits as held, its tab kept (spec 4.10 item 10, section 10 item 97).
-GATES = ("captcha", "login_issue", "sso_required", "email_verification")
-
-
-def outcome_status(mode: str, result: str, acted: bool = True) -> tuple[str, str | None]:
-    """ApplyPilot's result for this run -> the apply-list status. A dry run that reports APPLIED filled the form;
-    a site saying the user already applied means the job is done, in either mode. A run that made no tool call
-    and gave no result never reached the site: the job goes back to pending (spec section 10 item 67). A gate holds
-    the job for the user, in either mode."""
-    if result == "applied":
-        return ("waiting" if mode == "stop" else "applied"), None
-    if result == "failed:already_applied":
-        return "applied", "already_applied"
-    if not acted and result in SYSTEM_RESULTS:
-        return "pending", "system_error"
-    reason = result.removeprefix("failed:")
-    return ("held" if reason in GATES else "failed"), reason
-
-
-def notes(output: str) -> list[str]:
-    """The agent's NOTE lines, each once: the stream repeats the last message as the run's result (spec section
-    10 item 70)."""
-    said = [line.strip()[5:].strip() for line in output.splitlines() if line.strip().startswith("NOTE:")]
-    return list(dict.fromkeys(said))
-
-
-def last_url(events: list[dict]) -> str | None:
-    """The last address the agent opened (browser_navigate, or browser_tabs with a url): a held job's tab is told
-    apart by it when the site opened more than one (spec section 10 item 97)."""
-    urls = [
-        str((event.get("input") or {}).get("url"))
-        for event in events
-        if event.get("name", "").endswith(("browser_navigate", "browser_tabs"))
-        and (event.get("input") or {}).get("url")
-    ]
-    return urls[-1] if urls else None
-
-
-def audit(events: list[dict], job_url: str) -> dict:
-    """Sites opened other than the job's own, and emails sent, from the run's tool calls."""
-    home = urlparse(job_url).hostname
-    sites, emails = set(), []
-    for event in events:
-        name, data = event.get("name", ""), event.get("input") or {}
-        if name.endswith("browser_navigate") or (name.endswith("browser_tabs") and data.get("url")):
-            host = urlparse(str(data.get("url", ""))).hostname
-            if host and host != home:
-                sites.add(host)
-        elif name.endswith("send_email"):
-            to = data.get("to", "")
-            emails.append(
-                {"to": ", ".join(to) if isinstance(to, list) else str(to), "subject": data.get("subject", "")}
-            )
-    return {"other_sites": sorted(sites), "emails": emails}
 
 
 # --- cover-letter PDF (adapted from the user's own cover-letter skill script, generalised) -----------------
@@ -579,8 +507,8 @@ def letter_date() -> str:
 
 
 def cdp_alive(binding, *, expected) -> bool:
-    """Compatibility predicate accepting only a verified binding, never a binding."""
-    from . import browser_session
+    """Check a verified browser binding before reuse."""
+    from .browser import browser_session
 
     try:
         browser_session.verify(binding, expected=expected)
@@ -592,7 +520,7 @@ def cdp_alive(binding, *, expected) -> bool:
 def ensure_chrome(settings: Settings, worker_id: int = 0):
     """Start/adopt only the current coordinated workspace's dedicated browser."""
     settings.require_external("ensure_chrome")
-    from . import browser_session
+    from .browser import browser_session
 
     if worker_id != 0:
         raise InvariantError("Only the single coordinated browser worker is supported")
@@ -617,13 +545,11 @@ def run_application(
     extra_allowed: tuple = (),
     email_code: str | None = None,
 ) -> ApplyOutcome:
-    """One headless run. The keyword options are the form-fill module's (specs/form-fill.plan.md section 1,
-    form-fill.slice2a.plan.md): its own log file, each log line passed through `mask` before it is written, text
-    added after the prompt, optional Gmail (written to its own MCP config file, so /apply's stays as it is), more
-    refused tools, its own servers (the checkpoint service) and their allowed tools. Without them the run is
-    /apply's, unchanged."""
-    from . import browser_session
+    """Configure one Claude Code application or fill-only run.
 
+    Both paths use the same browser identity checks and stop controls. Form filling supplies
+    its own checkpoints, restricted tool list, additional prompt and masked log destination.
+    """
     settings.require_external("run_application", data_dir, profile)
     from .vendor.applypilot import config
 
@@ -666,191 +592,33 @@ def run_application(
         env[CODE_ENV] = email_code
     env.pop("CLAUDECODE", None)
     env.pop("CLAUDE_CODE_ENTRYPOINT", None)
-    env.pop("CAPSOLVER_API_KEY", None)  # nothing in a run may solve a CAPTCHA (spec section 10 item 98)
-    # The working directory holds only the files to upload (ApplyPilot copies them to apply-workers/current),
-    # so Playwright MCP's default file-access limit to the working directory still allows those uploads.
-    stop = watchdog.LIVE.begin(spec.job_id, spec.mode)  # from here a stop is heard, before the agent starts
-    proc = None
-    try:
-        chrome = watchdog.ChromeWatch(
-            binding,
-            settings.apply.blocked_origins,
-            own=(spec.resume_tab,),
-            down_after=settings.apply.watchdog.down_after,
-            expected=browser_session.scope(settings),
-            control=True,
+    env.pop("CAPSOLVER_API_KEY", None)  # nothing in a run may solve a CAPTCHA
+
+    def start_agent():
+        # Work in the upload directory to keep browser file access limited to the selected materials.
+        return subprocess.Popen(
+            claude_command(
+                settings,
+                mcp_path,
+                read_dirs,
+                denied=[Path(data_dir), profile],
+                extra_disallowed=extra_disallowed,
+                extra_allowed=extra_allowed,
+            ),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=env,
+            cwd=str(config.APPLY_WORKER_DIR),
+            start_new_session=True,
         )
-        browser_session.validate_owner(binding, expected=browser_session.scope(settings))
-        chrome.check()  # the tabs open before the agent starts (spec section 10 item 114)
 
-        def start_agent():
-            browser_session.validate_owner(binding, expected=browser_session.scope(settings))
-            return subprocess.Popen(
-                claude_command(
-                    settings,
-                    mcp_path,
-                    read_dirs,
-                    denied=[Path(data_dir), profile],
-                    extra_disallowed=extra_disallowed,
-                    extra_allowed=extra_allowed,
-                ),
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                env=env,
-                cwd=str(config.APPLY_WORKER_DIR),
-                start_new_session=True,
-            )
-
-        proc = watchdog.LIVE.start_process(stop, start_agent)
-        if proc is not None:
-            watchdog.LIVE.spawned(stop, proc.pid)
-    except browser_session.BrowserIdentityLost as error:
-        watchdog.LIVE.end(stop)
-        if proc is not None:
-            watchdog.Tree(proc.pid).kill(alive=proc.poll() is None)
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                pass
-            proc.stdout.close()
-            status, reason = ("held", "interrupted") if spec.mode == "submit" else ("failed", "browser_identity_lost")
-            return ApplyOutcome(status, reason, [str(error)])
-        return ApplyOutcome("pending", "browser_identity_lost_before_launch", [str(error)])
-    except Exception as error:
-        watchdog.LIVE.end(stop)
-        if proc is None:
-            raise
-        watchdog.Tree(proc.pid).kill(alive=proc.poll() is None)
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            pass
-        proc.stdout.close()
-        status, reason = ("held", "interrupted") if spec.mode == "submit" else ("failed", "runner_interrupted")
-        return ApplyOutcome(status, reason, [f"After launch: {type(error).__name__}: {error}"])
-    except BaseException:
-        watchdog.LIVE.end(stop)
-        raise
-    if proc is None:
-        watchdog.LIVE.end(stop)
-        return ApplyOutcome(
-            "pending", "stopped", ["你停下了这一步：这个岗位的 agent 还没起来，就不起了，网站上什么都没发生"]
-        )
-    limits = settings.apply.watchdog
-    tree = watchdog.Tree(proc.pid)
-    texts, events, pages = [], [], []
-    try:
-        with log_path.open("w", encoding="utf-8") as log:
-
-            def on_line(line: str) -> None:
-                watchdog.LIVE.touch()
-                active = CURRENT.get()
-                if active:
-                    active[0].stream(active[1], line, scope(spec.url)[0], operation, job_id=spec.job_id)
-                # Default apply has no profile redactor; persist metadata only.
-                safe_line = line if mask else _safe_stream_line(line)
-                log.write(mask(safe_line) if mask else safe_line)
-                log.flush()  # the log's time is the agent's last output (spec section 10 item 107)
-                _read_line(line, texts, events, pages)
-
-            why = watchdog.follow(
-                proc,
-                text,
-                on_line,
-                timeout=settings.apply.job_timeout_seconds,
-                stall=limits.stall_seconds,
-                drain=limits.drain_seconds,
-                interval=limits.interval_seconds,
-                stop=stop,
-                ticks=(tree.scan, chrome.check),
-            )
-        chrome.check()  # how the agent left the tabs
-    except browser_session.BrowserIdentityLost:
-        why = "browser_identity_lost"
-    except Exception:
-        why = "runner_interrupted"
-    finally:  # whatever ended the run: the agent and everything it started (spec section 10 item 107)
-        tree.kill(alive=proc.poll() is None)
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            pass
-        proc.stdout.close()
-        watchdog.LIVE.end(stop)
-    seen = audit(events, spec.url)
-    used = chrome.report(events, pages)
-    output = "\n".join(texts)
-    if why in ("browser_identity_lost", "runner_interrupted"):
-        # A reliable result already emitted before disconnect wins; otherwise never retry a launched submit.
-        if parse_result(output) == "failed:already_applied" or (
-            spec.mode == "submit" and parse_result(output) == "applied"
-        ):
-            status, reason = outcome_status(spec.mode, parse_result(output))
-        else:
-            status, reason = ("held", "interrupted") if spec.mode == "submit" else ("failed", why)
-        return ApplyOutcome(
-            status,
-            reason,
-            ["浏览器身份失效；已停止本运行，提交结果未知时不得自动重投"],
-            seen["other_sites"],
-            seen["emails"],
-            str(log_path),
-            None,
-            last_url(events),
-            used,
-        )
-    if why == "stopped":  # the user stopped the step (item 109): nothing was submitted, the job goes back
-        said = ["你停下了这一步：这个岗位没有做完，网站上没有提交任何东西"]
-        return ApplyOutcome(
-            "pending", "stopped", said, seen["other_sites"], seen["emails"], str(log_path), None, last_url(events), used
-        )
-    output = "\n".join(texts)
-    result = f"failed:{why}" if why else parse_result(output)
-    status, reason = outcome_status(spec.mode, result, acted=bool(events))
-    said = notes(output)
-    if status == "pending":  # never reached the site: keep the last thing it printed to explain why
-        last = [line.strip() for line in output.splitlines() if line.strip()]
-        said = [last[-1][:300]] if last else [f"exit code {proc.returncode}"]
-    if why == "stalled":
-        said.append(f"投递 agent {limits.stall_seconds:g} 秒没有任何输出，算卡住，已结束它")
-    if mail_note:
-        said.append(mail_note)
-    return ApplyOutcome(
-        status, reason, said, seen["other_sites"], seen["emails"], str(log_path), None, last_url(events), used
-    )
-
-
-def _read_line(line: str, texts: list, events: list, pages: list) -> None:
-    """One line of the agent's stream-json: its text and final result go to `texts`, its tool calls to `events`, the
-    Page URLs its browser answered with to `pages`."""
-    try:
-        message = json.loads(line)
-    except json.JSONDecodeError:
-        texts.append(line.strip())
-        return
-    if not isinstance(message, dict):
-        return
-    if message.get("type") == "assistant":
-        for block in message.get("message", {}).get("content", []):
-            if block.get("type") == "text":
-                texts.append(block.get("text", ""))
-            elif block.get("type") == "tool_use":
-                events.append({"name": block.get("name", ""), "input": block.get("input", {})})
-    elif message.get("type") == "result":
-        texts.append(message.get("result", "") or "")
-    elif message.get("type") == "user":
-        for block in (message.get("message") or {}).get("content") or []:
-            if isinstance(block, dict) and block.get("type") == "tool_result":
-                content = block.get("content")
-                items = content if isinstance(content, list) else [{"text": content}]
-                for item in items:
-                    if isinstance(item, dict) and isinstance(item.get("text"), str):
-                        pages.extend(watchdog.PAGE_URL.findall(item["text"]))
+    worker = ApplicationWorker(spec, settings, binding, operation, log_path, mask, mail_note)
+    return worker.run(text, start_agent)
 
 
 def _close(holder: dict, binding, target: dict, expected) -> bool:
-    from . import browser_session
+    from .browser import browser_session
 
     with readback._playwright(holder) as p:  # leaving it drops the CDP connection; the browser stays
         browser = browser_session.connect(p, binding, expected=expected)
@@ -862,10 +630,10 @@ def _close(holder: dict, binding, target: dict, expected) -> bool:
 
 
 def close_tab(binding, target: dict, seconds: float, *, expected) -> bool:
-    """Close one job's own tab in the verified applying Chrome, found by its CDP id only - never by its address, so
-    no other tab is ever closed (spec section 10 item 116: a gated job of an unattended step, or a gate the user did
-    not clear in a live re-run). False when no tab has that id. At most `seconds`, like a glance (item 108). It
-    lives here, not in the read-back, which never drives a page."""
+    """Close only this job's verified CDP tab within the time limit.
+
+    Return False if that ID is gone. Another tab at the same URL may belong to the user.
+    """
     return readback._bounded(_close, seconds, binding, target, expected)
 
 
@@ -879,7 +647,7 @@ class ChromeRunner:
 
     def __call__(self, spec: ApplySpec) -> ApplyOutcome:
         self.settings.require_external("__call__", self.data_dir, self.profile)
-        from . import browser_session
+        from .browser import browser_session
 
         try:
             configure(self.data_dir, self.settings, self.profile)
@@ -911,7 +679,7 @@ class ChromeRunner:
         return replace(outcome, tab=self._held_tab(spec, before, outcome))
 
     def _tabs(self) -> list[dict] | None:
-        from . import browser_session
+        from .browser import browser_session
 
         self.settings.require_external("_tabs", self.data_dir, self.profile)
         try:
@@ -920,7 +688,7 @@ class ChromeRunner:
             return None
 
     def _held_tab(self, spec: ApplySpec, before: list[dict] | None, outcome: ApplyOutcome) -> dict | None:
-        """The tab a held job stopped in (spec section 10 item 97): a resumed job's own tab, found by its id;
+        """The tab a held job stopped in: a resumed job's own tab, found by its id;
         otherwise the tab the run opened (by the last address when it opened more than one)."""
         after = self._tabs()
         if after is None:
@@ -934,29 +702,6 @@ class ChromeRunner:
             if target
             else None
         )
-
-
-def _safe_stream_line(line: str) -> str:
-    """Default logs contain no model text, arguments, tool bodies or URL secrets."""
-    try:
-        value = json.loads(line)
-    except ValueError:
-        return '{"coverage":"missing_non_json"}\n'
-    if not isinstance(value, dict):
-        return '{"coverage":"missing_shape"}\n'
-    message = value.get("message")
-    content = message.get("content", []) if isinstance(message, dict) else []
-    safe = []
-    for item in content if isinstance(content, list) else []:
-        if isinstance(item, dict) and item.get("type") in {"tool_use", "tool_result"}:
-            safe.append(
-                {
-                    k: digest(str(item[k])) if k in {"id", "tool_use_id"} else item[k]
-                    for k in ("type", "id", "tool_use_id", "is_error")
-                    if k in item
-                }
-            )
-    return json.dumps({"message": {"content": safe}, "coverage": "metadata_only"}) + "\n"
 
 
 def _prune_default_logs(folder):

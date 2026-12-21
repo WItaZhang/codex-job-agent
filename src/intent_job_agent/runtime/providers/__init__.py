@@ -1,1 +1,1 @@
-"""S1 contains only an explicitly selected scripted simulation."""
+"""Providers for the simulation runtime. Only the scripted provider is available."""

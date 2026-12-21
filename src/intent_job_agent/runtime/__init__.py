@@ -1,1 +1,1 @@
-"""Host-independent runtime. No business orchestration or real provider in S1."""
+"""Host-independent simulation of structured model requests."""

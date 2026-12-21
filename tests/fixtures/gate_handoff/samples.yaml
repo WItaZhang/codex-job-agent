@@ -1,4 +1,4 @@
-# SYNTHETIC samples for handing gates to the user (specs/gate-handoff.samples.md, decisions 22 and 23).
+# SYNTHETIC samples for handing gates to the user.
 # Every company, id, value and date here is made up.
 
 # G1: a form-fill report at a gate -> held; other stops stay failed (G2); "maybe submitted" still comes first.
